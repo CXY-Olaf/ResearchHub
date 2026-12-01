@@ -1,0 +1,92 @@
+version: '1.0'
+candidate_policy: 新标签进入候选池；自动摘要分类仅 candidate，不覆盖人工修正。
+domain:
+  - {id: speech_streaming, name: 语音流式交互, aliases: [full duplex, full-duplex, spoken dialogue, turn taking, turn-taking, backchannel, barge-in, streaming speech], definition: 持续语音输入输出与交互, inclusion: 摘要明确涉及语音交互或流式生成, exclusion: 仅离线语音识别不自动纳入}
+  - {id: video_streaming, name: 视频流式理解, aliases: [streaming video, online video, continuous perception, real-time video, streaming vlm], definition: 在线视频感知与状态理解, inclusion: 明确在线或持续视频, exclusion: 普通离线视频QA}
+  - {id: audiovisual_streaming, name: 音视频流式多模态, aliases: [audiovisual streaming, audio-visual streaming, real-time multimodal, streaming multimodal, omni-modal], definition: 持续视听联合感知和对话, inclusion: 明确包含音频视频及时序交互, exclusion: Omni名称本身不构成证据}
+  - {id: interactive_agent, name: 交互式 Agent, aliases: [interactive agent, asynchronous agent, tool use, task interruption, conversational agent], definition: 交互期间任务执行及修订, inclusion: 明确交互工具或异步任务, exclusion: 普通离线工具调用}
+  - {id: embodied_spatial, name: 具身与空间交互, aliases: [spatial memory, spatial grounding, egocentric, object permanence, scene graph, embodied], definition: 空间场景物体状态与交互, inclusion: 空间理解和行动有研究关联, exclusion: 纯静态几何不自动纳入}
+  - {id: interactive_generation, name: 交互式音视频生成, aliases: [talking head, digital human, gesture generation, interactive video generation], definition: 交互中的语音表情手势视频生成, inclusion: 时序交互生成, exclusion: 离线图像生成}
+  - {id: transferable_methods, name: 通用可迁移方法, aliases: [hierarchical memory, video token compression, jepa, joint embedding predictive, latent prediction, online optimization], definition: 具有明确流式迁移路径的方法, inclusion: 需写出迁移理由, exclusion: memory或world model泛词本身不足}
+task:
+  - {id: continuous_perception, name: 持续感知, aliases: [continuous perception, online perception, streaming video, online video], definition: 持续处理新证据, inclusion: 持续或在线感知, exclusion: 单次离线输入}
+  - {id: reactive_qa, name: 响应式问答, aliases: [question answering, video qa], definition: 显式提问后的响应, inclusion: 问答任务, exclusion: 不因此推断主动性}
+  - {id: response_timing, name: 何时回应, aliases: [when to speak, response timing, turn taking, turn-taking], definition: 决定回复时机, inclusion: 明确时机建模, exclusion: 仅低延迟不等于时机决策}
+  - {id: proactive_reminder, name: 主动提醒, aliases: [proactive reminder, proactive assistance, proactive assistant, proactive response, event-triggered alert, reminder], definition: 事件或条件触发的提醒, inclusion: 明确主动提醒任务, exclusion: 不因问答而自动标记}
+  - {id: correct_user_action, name: 纠正用户动作, aliases: [action correction, correct user action], definition: 纠正用户行为动作, inclusion: 明确用户动作对象, exclusion: 模型自我纠错}
+  - {id: correct_factual_language, name: 纠正事实或语言, aliases: [factual correction, language correction], definition: 纠正事实表达或语言, inclusion: 明确事实语言对象, exclusion: 任务修订}
+  - {id: self_correction, name: 模型自我纠错, aliases: [self-correction, self correction], definition: 模型修正自身结果, inclusion: 自我纠错证据, exclusion: 用户修改任务}
+  - {id: task_revision, name: 用户中途修改任务, aliases: [task revision, task interruption, instruction revision], definition: 执行期间修改任务, inclusion: 交互中明确修订, exclusion: 自我纠错}
+  - {id: event_detection, name: 事件检测, aliases: [event detection, event segmentation], definition: 检出时序事件, inclusion: 事件任务, exclusion: 静态分类}
+  - {id: future_prediction, name: 未来预测, aliases: [anticipation, future prediction, predictive representation], definition: 预测未来状态事件, inclusion: 明确未来目标, exclusion: 普通下一个词生成}
+  - {id: turn_interrupt, name: 接话与打断, aliases: [barge-in, interruption, backchannel, turn taking, full-duplex, full duplex], definition: 轮次交叠打断附和, inclusion: 语音交互行为, exclusion: 系统命令停止不等于语音全双工}
+  - {id: long_term_recall, name: 长期回忆, aliases: [long-term memory, long term memory, episodic memory, long-term recall], definition: 跨时段历史信息回忆, inclusion: 明确长期记忆用途, exclusion: 仅KV压缩}
+  - {id: state_tracking, name: 状态追踪, aliases: [state tracking, object permanence, state update, object state], definition: 追踪对象或任务状态, inclusion: 明确状态随时间更新, exclusion: 单帧识别}
+  - {id: spatial_localization, name: 空间定位, aliases: [spatial grounding, localization, spatial reasoning], definition: 场景实体空间关系定位, inclusion: 空间任务, exclusion: 仅时序定位}
+  - {id: task_execution, name: 任务执行, aliases: [tool use, task execution, asynchronous agent], definition: 执行工具或行动, inclusion: 明确任务执行, exclusion: 纯文本建议}
+  - {id: concurrent_action, name: 并发动作, aliases: [concurrent action, simultaneous action], definition: 感知交互期间并发行动, inclusion: 明确并发, exclusion: 顺序行动}
+  - {id: nonverbal_feedback, name: 非语言反馈, aliases: [gesture, facial expression, nonverbal], definition: 表情手势等反馈, inclusion: 明确反馈模态, exclusion: 静态姿态识别}
+  - {id: data_construction, name: 训练数据构造, aliases: [data construction, synthetic data, training data], definition: 交互训练数据构建, inclusion: 数据构造方法, exclusion: 仅使用数据集}
+  - {id: benchmark, name: 基准评测, aliases: [benchmark, evaluation suite], definition: 研究任务评估, inclusion: 明确基准构建或评估, exclusion: 不自动证明能力实现}
+method:
+  - {id: representation, name: 信息表征, aliases: [], definition: 信息载体, inclusion: 子标签有证据, exclusion: 不由名称推测}
+  - {id: text_summary, parent: representation, name: 文本摘要, aliases: [textual summary, text summary], definition: 用文本摘要表征状态, inclusion: 明确摘要载体, exclusion: 论文摘要不是方法}
+  - {id: visual_audio_tokens, parent: representation, name: 视觉或音频 token, aliases: [visual token, audio token], definition: 视觉听觉token载体, inclusion: 明确token表示, exclusion: 不推断长期记忆}
+  - {id: hidden_state, parent: representation, name: 隐藏状态, aliases: [hidden state, recurrent state], definition: 隐状态载体, inclusion: 明确状态表示, exclusion: 仅模型存在隐层}
+  - {id: kv_cache, parent: representation, name: KV 缓存, aliases: [kv cache, key-value cache], definition: 注意力键值缓存, inclusion: 明确缓存机制, exclusion: 不等同长期记忆}
+  - {id: entity_slots, parent: representation, name: 物体或实体槽, aliases: [entity slot, object slot, object-centric], definition: 实体结构化槽, inclusion: 明确实体表征, exclusion: 仅提到物体}
+  - {id: scene_graph, parent: representation, name: 场景图, aliases: [scene graph], definition: 实体关系图, inclusion: 明确图结构, exclusion: 不推断容量优势}
+  - {id: spatial_map, parent: representation, name: 空间地图, aliases: [spatial map, spatial memory], definition: 空间组织状态, inclusion: 明确空间结构, exclusion: 不自动推断传感器需求}
+  - {id: event_representation, parent: representation, name: 事件表征, aliases: [event representation], definition: 事件状态载体, inclusion: 明确事件表示, exclusion: 仅事件任务}
+  - {id: latent_variable, parent: representation, name: 潜变量, aliases: [latent variable, latent state], definition: 潜在变量状态, inclusion: 明确潜变量, exclusion: 不推断世界模型}
+  - {id: memory_operation, name: 记忆操作, aliases: [], definition: 对记忆的操作, inclusion: 子标签有机制证据, exclusion: 泛词memory不足}
+  - {id: memory_write_selection, parent: memory_operation, name: 写入选择, aliases: [memory writing, write selection], definition: 选择写入内容, inclusion: 明确写入策略, exclusion: 不泛化}
+  - {id: memory_budget, parent: memory_operation, name: 预算分配, aliases: [memory budget, budget allocation], definition: 分配记忆容量, inclusion: 明确预算机制, exclusion: 仅显存预算}
+  - {id: memory_eviction, parent: memory_operation, name: 淘汰与失效, aliases: [memory eviction, cache eviction, invalidation], definition: 淘汰或失效状态, inclusion: 明确操作, exclusion: 不等于遗忘能力}
+  - {id: memory_merge, parent: memory_operation, name: 合并与去重, aliases: [memory merging, memory deduplication], definition: 合并重复记忆, inclusion: 明确记忆合并, exclusion: 普通数据去重}
+  - {id: memory_consolidation, parent: memory_operation, name: 记忆巩固, aliases: [memory consolidation], definition: 巩固历史状态, inclusion: 明确巩固机制, exclusion: 缓存增长不足}
+  - {id: memory_retrieval, parent: memory_operation, name: 记忆检索, aliases: [memory retrieval, memory-augmented, retrieval-augmented, episodic retrieval], definition: 检索历史记忆, inclusion: 明确检索记忆, exclusion: 文献搜索不是模型记忆}
+  - {id: memory_reactivation, parent: memory_operation, name: 记忆重激活, aliases: [memory reactivation], definition: 重新激活历史状态, inclusion: 明确机制, exclusion: 普通重新载入}
+  - {id: conflict_resolution, parent: memory_operation, name: 冲突消解, aliases: [memory conflict, conflict resolution], definition: 处理记忆冲突, inclusion: 明确冲突机制, exclusion: 单纯不一致现象}
+  - {id: state_update, parent: memory_operation, name: 状态更新, aliases: [state update, state updating, object state], definition: 更新过时状态, inclusion: 明确时序更新, exclusion: 参数优化不是状态更新}
+  - {id: compression, name: 计算压缩, aliases: [], definition: 控制流式计算成本, inclusion: 子机制证据, exclusion: 不等同长期记忆}
+  - {id: token_pruning_merging, parent: compression, name: Token 剪枝或合并, aliases: [token pruning, token merging, token compression], definition: 缩减token数量, inclusion: 明确token操作, exclusion: 不泛称记忆}
+  - {id: frame_sampling, parent: compression, name: 自适应帧采样, aliases: [frame sampling, frame selection], definition: 选择视频帧, inclusion: 明确采样机制, exclusion: 固定数据帧率}
+  - {id: hierarchical_summary, parent: compression, name: 层级摘要, aliases: [hierarchical summary, hierarchical memory], definition: 层级组织压缩历史, inclusion: 明确层级机制, exclusion: 模型层数不足}
+  - {id: temporal_compression, parent: compression, name: 时序压缩, aliases: [temporal compression, temporal redundancy], definition: 压缩时序冗余, inclusion: 明确时序方法, exclusion: 网络编码压缩}
+  - {id: interaction_control, name: 时间与交互控制, aliases: [], definition: 在线交互调度机制, inclusion: 子机制证据, exclusion: 普通低延迟宣称}
+  - {id: time_slices, parent: interaction_control, name: 固定时间片, aliases: [time slice, fixed chunk], definition: 固定时间片处理, inclusion: 明确时间片, exclusion: 离线分片}
+  - {id: stream_interleaving, parent: interaction_control, name: 流交织与同步, aliases: [interleaving, stream synchronization], definition: 多流时间组织, inclusion: 明确交织同步, exclusion: 多模态名称不足}
+  - {id: control_tokens, parent: interaction_control, name: 显式控制 Token, aliases: [control token, control tokens, special token, special tokens], definition: 显式交互控制标记, inclusion: 明确控制用途, exclusion: 一般词表token}
+  - {id: state_machine, parent: interaction_control, name: 状态机, aliases: [state machine], definition: 状态转移控制, inclusion: 明确状态机, exclusion: 一般状态表示}
+  - {id: vad_endpoint, parent: interaction_control, name: VAD 或端点检测, aliases: [voice activity detection, endpoint detection, vad], definition: 检测语音活动端点, inclusion: 明确机制, exclusion: 不证明语义打断}
+  - {id: semantic_interrupt, parent: interaction_control, name: 语义打断, aliases: [semantic interruption, semantic interrupt], definition: 语义决定打断, inclusion: 明确语义控制, exclusion: 命令停止}
+  - {id: event_trigger, parent: interaction_control, name: 事件触发, aliases: [event-triggered, event triggered], definition: 事件触发响应, inclusion: 明确触发条件, exclusion: 不推断自主性}
+  - {id: confidence_threshold, parent: interaction_control, name: 置信或风险阈值, aliases: [confidence threshold, risk threshold], definition: 通过阈值决策, inclusion: 明确决策机制, exclusion: 普通置信描述}
+  - {id: predictive_trigger, parent: interaction_control, name: 预测式触发, aliases: [predictive trigger], definition: 预测未来条件触发, inclusion: 明确触发机制, exclusion: 单纯预测任务}
+  - {id: architecture, name: 体系结构, aliases: [], definition: 模型或运行时结构, inclusion: 子结构证据, exclusion: 名称不等于实现}
+  - {id: single_backbone, parent: architecture, name: 单一主干, aliases: [single backbone, unified backbone], definition: 统一主干结构, inclusion: 明确架构, exclusion: 不推断端到端训练}
+  - {id: dual_stream, parent: architecture, name: 多流或双通道, aliases: [dual-stream, dual stream, two-stream, multi-stream], definition: 多数据流结构, inclusion: 明确结构, exclusion: 多输入不自动等于双流}
+  - {id: thinker_talker, parent: architecture, name: Thinker–Talker, aliases: [thinker-talker, thinker talker], definition: 思考与发声分离, inclusion: 明确机制, exclusion: 不推断连续收证据}
+  - {id: dual_model, parent: architecture, name: 双实例或双模型, aliases: [dual model, dual instance], definition: 双实例协作, inclusion: 明确实例, exclusion: 多头不足}
+  - {id: foreground_background, parent: architecture, name: 前后台异步, aliases: [foreground, background agent, asynchronous agent], definition: 前后台异步执行, inclusion: 明确异步任务, exclusion: 单次工具调用}
+  - {id: modality_experts, parent: architecture, name: 模态专家, aliases: [modality expert, modality-specific expert], definition: 模态专用分支, inclusion: 明确专家, exclusion: 不推断MoE}
+  - {id: recurrent_state_space, parent: architecture, name: 递归或状态空间结构, aliases: [state-space model, recurrent architecture, recurrent state], definition: 递归状态建模, inclusion: 明确结构, exclusion: 泛词state不足}
+  - {id: training_adaptation, name: 训练与适配, aliases: [], definition: 优化和适配方法, inclusion: 子标签证据, exclusion: 不推断训练细节}
+  - {id: training_free, parent: training_adaptation, name: 免训练或提示调度, aliases: [training-free, training free, prompt scheduling], definition: 无权重训练适配, inclusion: 明确免训练, exclusion: 不等于无开销}
+  - {id: frozen_adapter, parent: training_adaptation, name: 冻结主干与适配器, aliases: [frozen backbone, adapter tuning], definition: 冻结部分参数适配, inclusion: 明确冻结训练范围, exclusion: 不推断全参数训练}
+  - {id: lora, parent: training_adaptation, name: LoRA, aliases: [lora, low-rank adaptation], definition: 低秩适配, inclusion: 明确使用, exclusion: 不泛化}
+  - {id: sft, parent: training_adaptation, name: 监督微调, aliases: [supervised fine-tuning, supervised finetuning, sft], definition: 监督微调, inclusion: 明确训练, exclusion: 不因对话模型自动标记}
+  - {id: preference_optimization, parent: training_adaptation, name: 偏好优化, aliases: [preference optimization, dpo], definition: 偏好数据优化, inclusion: 明确优化, exclusion: 不推断RL}
+  - {id: reinforcement_learning, parent: training_adaptation, name: 强化学习, aliases: [reinforcement learning], definition: 奖励驱动训练, inclusion: 明确RL, exclusion: 不由agent名称推断}
+  - {id: distillation, parent: training_adaptation, name: 教师蒸馏, aliases: [knowledge distillation, teacher distillation], definition: 教师模型监督, inclusion: 明确蒸馏, exclusion: 普通教师数据}
+  - {id: change_sensitive_distillation, parent: training_adaptation, name: 变化敏感性蒸馏, aliases: [change-sensitive distillation], definition: 强调变化状态蒸馏, inclusion: 明确机制, exclusion: 不泛化}
+  - {id: predictive_representation, parent: training_adaptation, name: 预测表征与自监督, aliases: [jepa, joint embedding predictive, representation prediction, latent prediction, self-supervised], definition: 预测潜在表征学习, inclusion: 明确训练机制, exclusion: world model泛词不足}
+  - {id: test_time_adaptation, parent: training_adaptation, name: 测试时适配, aliases: [test-time adaptation, test time adaptation], definition: 测试时更新模型, inclusion: 明确机制, exclusion: 一般推理}
+  - {id: decision_principle, name: 数学或决策原则, aliases: [], definition: 须全文证据的数学机制, inclusion: 全文定位证据, exclusion: 摘要不自动赋予子标签}
+  - {id: information_bottleneck, parent: decision_principle, name: 信息瓶颈, aliases: [information bottleneck], definition: 信息瓶颈目标, inclusion: 正文公式或机制证据, exclusion: 名称相似不足}
+  - {id: rate_distortion, parent: decision_principle, name: 率失真, aliases: [rate-distortion, rate distortion], definition: 率失真决策, inclusion: 正文数学支持, exclusion: 摘要不自动判定}
+  - {id: submodular_diversity, parent: decision_principle, name: 子模覆盖或多样性, aliases: [submodular, coverage optimization], definition: 子模覆盖机制, inclusion: 正文支持, exclusion: 普通diversity不足}
+  - {id: online_optimization, parent: decision_principle, name: 在线优化, aliases: [online optimization], definition: 在线优化原则, inclusion: 正文支持, exclusion: 在线推理不等于在线优化}
+  - {id: optimal_stopping, parent: decision_principle, name: 最优停止, aliases: [optimal stopping], definition: 最优停止决策, inclusion: 正文支持, exclusion: 普通停止策略}
+  - {id: state_estimation, parent: decision_principle, name: 状态估计, aliases: [state estimation], definition: 状态估计原则, inclusion: 正文数学支持, exclusion: 普通状态缓存}

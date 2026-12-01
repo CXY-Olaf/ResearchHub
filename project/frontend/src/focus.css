@@ -1,0 +1,134 @@
+/* Information hierarchy: a short daily reading list, secondary material on demand. */
+.content { max-width: 1130px; padding: 28px 44px 50px; }
+.page-heading { margin-bottom: 16px; }
+.page-heading h1 { font-size: 1.65rem; }
+.page-description { font-size: .875rem; max-width: 760px; }
+.topbar { min-height: 56px; }
+.sidebar-bottom { display: flex; flex-direction: column; gap: 17px; }
+.help-link { display: flex; align-items: center; gap: 12px; color: #777; font-size: .875rem; padding: 8px 0; }
+.help-link svg { width: 18px; height: 18px; }
+.help-link.active { color: #222; }
+.connection { font-size: .6875rem; }
+.daily-saved { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 6px 0 30px; }
+.daily-saved p { margin: 0; font-size: .875rem; color: #999; }
+.daily-saved .button { border-color: #e5e5e5; color: #777; }
+.model-reminder { font-size: .8125rem; color: #999; margin: 8px 0 25px; }
+.model-reminder a { margin-left: 10px; color: #777; }
+.compact-progress { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 17px 20px; font-size: .875rem; }
+.compact-progress>div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.compact-progress strong { margin: 0; font-weight: 500; }
+.compact-progress>a { font-size: .8125rem; color: #888; }
+.compact-progress .error-text { width: 100%; margin: 0; }
+.brief-report { margin-top: 12px; padding-top: 14px; max-width: 880px; }
+.brief-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin-bottom: 5px; }
+.brief-heading h2 { font-size: 1.1rem; font-weight: 500; margin: 0 0 9px; }
+.brief-summary { color: #999; font-size: .8125rem; margin-bottom: 7px; }
+.brief-summary>span { color: #a28f76; }
+.recommendation { padding: 23px 0; border-bottom: 1px solid #eee; }
+.recommendation h3 { font-size: 1.05rem; font-weight: 500; line-height: 1.7; letter-spacing: -.015em; margin: 0 0 9px; }
+.recommendation h3 a { color: #353535; }
+.recommendation p { font-size: .875rem; color: #939393; line-height: 1.85; margin: 0; }
+.brief-empty { font-size: .875rem; color: #999; padding: 24px 0; }
+.brief-report details { padding: 15px 0; border-color: #eee; }
+.brief-report details:first-of-type { margin-top: 22px; }
+.brief-report summary { color: #7f7f7f; font-size: .875rem; font-weight: 400; }
+.brief-report details p, .brief-report details ul { font-size: .875rem; color: #888; line-height: 1.9; }
+.brief-report details .markdown p { font-size: .9375rem; }
+.other-paper-group { margin: 20px 0 27px; }
+.other-paper-group>h3 { font-size: .875rem; font-weight: 500; color: #999; margin: 0 0 10px; }
+.other-paper-group article { padding: 13px 0; border-bottom: 1px solid #f1f1f1; }
+.other-paper-group article>a { display: block; font-size: .925rem; line-height: 1.8; }
+.other-paper-group article>p { margin: 6px 0 0; font-size: .8125rem!important; }
+.report-archive-tools .field { max-width: 460px; margin-top: 20px; }
+.report-archive-tools .small-muted { font-size: .75rem; overflow-wrap: anywhere; }
+.library-tabs { display: flex; align-items: center; gap: 28px; border-bottom: 1px solid #e9e9e9; margin: 24px 0 27px; }
+.library-tabs a { padding: 0 1px 13px; font-size: .875rem; color: #999; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.library-tabs a:hover { text-decoration: none; color: #555; }
+.library-tabs a[aria-selected=true] { color: #333; border-bottom-color: #444; }
+.sources-section { margin-top: 32px; }
+.sources-section>h2, [role=tabpanel]>.section-title h2 { font-size: 1rem; font-weight: 500; }
+.api-manager { max-width: 740px; margin-top: 30px; }
+.current-interface { padding: 27px 28px; border: 1px solid #e7e7e7; border-radius: 12px; }
+.current-interface-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
+.subtle-label { color: #aaa; font-size: .75rem; }
+.current-interface-heading h2 { font-size: 1.3rem; font-weight: 500; margin: 9px 0 0; }
+.interface-state { color: #969696; font-size: .8125rem; }
+.interface-summary { margin: 0 0 24px; font-size: .875rem; }
+.interface-summary>div { display: grid; grid-template-columns: 110px minmax(0,1fr); gap: 15px; padding: 8px 0; }
+.interface-summary dt { color: #999; }
+.interface-summary dd { margin: 0; color: #6c6c6c; overflow-wrap: anywhere; }
+.interface-actions { display: flex; align-items: center; gap: 24px; }
+.danger-link { color: #aa857a; font-size: .8125rem; }
+.interface-editor { margin-top: 24px; }
+.interface-editor>summary { color: #888; font-size: .875rem; font-weight: 400; }
+.interface-editor .model-config-surface { border: 0; border-radius: 0; padding: 9px 0 7px; max-width: 520px; }
+.interface-editor .field { margin-bottom: 20px; font-size: .875rem; }
+.interface-editor .model-config-surface input, .interface-editor .model-config-surface select { padding: 10px 12px; min-height: 43px; }
+.interface-editor .clear-key input { min-height: 0; padding: 0; }
+.interface-editor-actions { display: flex; gap: 10px; margin-top: 26px; }
+.delete-confirmation { padding: 22px 25px; margin: 20px 0; border: 1px solid #f0ddd7; border-radius: 11px; background: #fdf9f7; }
+.delete-confirmation h2 { font-size: 1rem; font-weight: 500; color: #8c6a60; margin-bottom: 9px; }
+.delete-confirmation p { font-size: .875rem; color: #9e8880; }
+.delete-confirmation>div { display: flex; justify-content: flex-end; gap: 10px; }
+.button.danger { background: #a16c5e; color: #fff; border-color: #a16c5e; }
+.button.danger:hover { background: #85584d; }
+.page-footnote { font-size: .8125rem; color: #aaa; margin: 30px 0 0; }
+.page-footnote a { margin: 0 5px; color: #777; }
+.help-page { max-width: 800px; }
+.help-guide { margin-top: 32px; }
+.help-guide section { margin-bottom: 30px; }
+.help-guide h2 { font-size: 1.05rem; font-weight: 500; color: #555; margin-bottom: 12px; }
+.help-guide p, .help-guide li { font-size: .875rem; color: #888; line-height: 1.95; }
+.help-guide ol { padding-left: 20px; margin-bottom: 14px; }
+.help-guide li { margin: 7px 0; }
+.help-guide .text-link { color: #666; }
+.help-diagnostics { margin-top: 40px; }
+.help-diagnostics>summary { color: #777; font-size: .875rem; font-weight: 400; }
+.model-diagnostics { padding: 22px 0 27px; }
+.model-diagnostics h3, .source-diagnostics h3 { font-size: 1rem; font-weight: 500; color: #666; }
+.model-diagnostics p, .source-diagnostics p { font-size: .875rem; color: #999; max-width: 630px; }
+.source-diagnostics { padding-top: 25px; border-top: 1px solid #eee; }
+.quiet-settings { max-width: 740px; }
+.quiet-settings form { margin: 30px 0 27px; }
+.common-budgets { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 30px; max-width: 560px; }
+.common-budgets .field { font-size: .875rem; }
+.common-budgets input { max-width: 220px; }
+.advanced-settings { margin: 13px 0 25px; }
+.advanced-settings summary, .settings-secondary summary { color: #888; font-size: .875rem; font-weight: 400; }
+.advanced-budget-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 28px; padding: 15px 0 5px; }
+.settings-secondary p { font-size: .875rem; color: #999; }
+.settings-secondary { margin-top: 40px; }
+@media(max-width:960px) {
+  .content { padding: 26px 28px 45px; }
+  .current-interface { padding: 24px; }
+}
+@media(max-width:720px) {
+  .content { padding: 24px 20px 35px; }
+  .page-heading h1 { font-size: 1.45rem; }
+  .sidebar { position: relative; }
+  .sidebar-bottom { display: block; position: absolute; right: 17px; top: 7px; padding: 0; margin: 0; }
+  .sidebar-bottom .help-link { font-size: .75rem; padding: 7px 0; gap: 5px; }
+  .sidebar-bottom .help-link svg { width: 14px; height: 14px; }
+  .sidebar-bottom .connection { display: none; }
+  .sidebar nav a { flex: 1 1 auto; padding-left: 5px; padding-right: 5px; text-align: center; }
+  .daily-saved { flex-wrap: wrap; gap: 12px; margin-bottom: 25px; }
+  .daily-saved p { font-size: .8125rem; }
+  .brief-report { padding-top: 10px; }
+  .brief-heading h2 { font-size: 1rem; }
+  .brief-summary { font-size: .75rem; }
+  .recommendation { padding: 20px 0; }
+  .recommendation h3 { font-size: 1rem; }
+  .recommendation p { font-size: .8125rem; }
+  .current-interface { padding: 22px 20px; }
+  .current-interface-heading { gap: 15px; }
+  .current-interface-heading h2 { font-size: 1.1rem; }
+  .interface-summary>div { grid-template-columns: 85px minmax(0,1fr); gap: 10px; font-size: .8125rem; }
+  .interface-actions { gap: 20px; }
+  .delete-confirmation { padding: 21px 18px; }
+  .common-budgets { gap: 17px; }
+  .common-budgets .field { font-size: .8125rem; }
+  .advanced-budget-grid { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .compact-progress { padding: 16px; }
+  .compact-progress>div { gap: 9px; }
+  .help-guide p, .help-guide li { font-size: .8125rem; }
+}

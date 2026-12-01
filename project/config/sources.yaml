@@ -1,0 +1,27 @@
+version: '1.0'
+arxiv:
+  enabled: true
+  configured: true
+  url: https://export.arxiv.org/api/query
+  interval_seconds: 3.1
+  categories: [cs.CV, cs.CL, cs.AI, cs.LG, cs.MM, cs.SD, cs.RO, eess.AS]
+github:
+  enabled: true
+  configured: true
+  url: https://api.github.com
+  token_env: GITHUB_TOKEN
+  api_version: '2022-11-28'
+  watch: []
+conferences:
+  enabled: true
+  years_back: 2
+  venues:
+    - {id: CVPR, enabled: true, parser: cvf, root: 'https://openaccess.thecvf.com/', tracks: [main, findings]}
+    - {id: ICCV, enabled: true, parser: cvf, root: 'https://openaccess.thecvf.com/', year_parity: odd, tracks: [main]}
+    - {id: ECCV, enabled: true, parser: ecva, root: 'https://www.ecva.net/papers.php', year_parity: even, tracks: [main]}
+    - {id: ICLR, enabled: true, parser: openreview, root: 'https://api2.openreview.net/groups?id=ICLR.cc', tracks: [main]}
+    - {id: ICML, enabled: true, parser: pmlr, root: 'https://proceedings.mlr.press/', tracks: [main]}
+    - {id: NeurIPS, enabled: true, parser: neurips, root: 'https://proceedings.neurips.cc/', tracks: [main]}
+    - {id: AAAI, enabled: true, parser: aaai, root: 'https://ojs.aaai.org/index.php/AAAI/issue/archive', tracks: [main]}
+    - {id: ACL, enabled: true, parser: acl, root: 'https://aclanthology.org/', tracks: [main, findings]}
+extended: []

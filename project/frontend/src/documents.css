@@ -1,0 +1,26 @@
+.report-documents { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 24px; }
+.document-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; margin-top: 22px; }
+.document-filter .field { min-width: 180px; margin: 0; }
+.document-filter > a { font-size: .82rem; margin-top: 15px; }
+.document-result .inline-actions { flex-wrap: wrap; gap: 10px; }
+.document-result > p { overflow-wrap: anywhere; }
+.document-generate { border: 1px solid var(--line); border-radius: 10px; margin: 20px 0; padding: 18px; }
+.document-generate summary { font-size: .9rem; cursor: pointer; }
+.document-generate fieldset { border: 0; padding: 0; margin: 20px 0; }
+.document-generate legend { font-weight: 500; font-size: .85rem; margin-bottom: 12px; }
+.document-paper-choices { max-height: 280px; overflow-y: auto; padding-right: 8px; }
+.document-paper-choices .checkbox-line { align-items: flex-start; font-size: .84rem; }
+.document-paper-choices input { flex-shrink: 0; margin-top: 4px; }
+.document-empty { padding: 22px; border: 1px dashed var(--line); border-radius: 10px; font-size: .85rem; color: var(--muted); }
+.output-path { overflow-wrap: anywhere; user-select: all; }
+.report-downloads { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0 20px; }
+.documents-page-title { display: flex; align-items: center; gap: 10px; }
+.documents-page-title h1 { margin: 0; }
+.documents-toolbar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 20px 28px; margin-bottom: 24px; }
+.documents-toolbar .collection-views { margin: 0; }
+.documents-toolbar .document-search { width: 280px; max-width: 100%; margin: 0; }
+.documents-empty-heading { display: flex; align-items: center; justify-content: center; gap: 7px; margin-bottom: 22px; }
+.documents-empty-heading h3 { margin: 0; }
+.documents-empty .setting-help-button svg { margin: 0; }
+.documents-empty { padding: 70px 20px; }
+@media(max-width:720px) { .documents-toolbar { gap: 18px; } .documents-toolbar .document-search { width: 100%; } }

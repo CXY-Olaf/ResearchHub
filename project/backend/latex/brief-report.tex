@@ -1,0 +1,33 @@
+\documentclass[UTF8,11pt,a4paper]{ctexart}
+\usepackage[left=22mm,right=22mm,top=22mm,bottom=20mm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{}
+\definecolor{briefaccent}{HTML}{32756B}
+\hypersetup{colorlinks=true,urlcolor=briefaccent,linkcolor=briefaccent}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\setlength{\emergencystretch}{4em}
+\pagestyle{plain}
+% Every article is boxed onto one page. Modest scaling handles long abstracts;
+% content that would require unreadable text raises an error, never clips.
+\newsavebox{\briefbox}
+\newlength{\briefheight}
+\newlength{\briefavailable}
+\setlength{\briefavailable}{\dimexpr\textheight-24pt\relax}
+\newenvironment{BriefFit}[1]{%
+  \begin{lrbox}{\briefbox}\begin{minipage}{\textwidth}%
+}{%
+  \end{minipage}\end{lrbox}%
+  \setlength{\briefheight}{\dimexpr\ht\briefbox+\dp\briefbox\relax}%
+  \ifdim\briefheight>1.33\briefavailable
+    \PackageError{ResearchHub}{Single-page content exceeds readable size}{Shorten the contents titles or use a different layout.}%
+  \fi
+  \noindent\ifdim\briefheight>\briefavailable
+    \resizebox{!}{\briefavailable}{\usebox{\briefbox}}%
+  \else\usebox{\briefbox}\fi\par
+}
+\begin{document}
+@@BODY@@
+\end{document}

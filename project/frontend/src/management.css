@@ -1,0 +1,57 @@
+.desktop-controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 14px; margin-left: auto; margin-right: 22px; }
+.daily-settings h2 { font-size: 1.05rem; font-weight: 500; }
+.daily-settings-example { border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 20px 0 26px; font-size: .85rem; line-height: 1.8; }
+.daily-settings-example strong { font-weight: 500; }
+.daily-settings-example p { color: var(--muted); margin: 8px 0 0; }
+.desktop-controls button { font-size: .8rem; white-space: nowrap; }
+.desktop-controls a { font-size: .75rem; }
+.desktop-state { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: var(--paper); color: inherit; padding: 25px; }
+.desktop-state section { max-width: 520px; }
+.desktop-state p { line-height: 1.8; }
+.management-toolbar, .bulk-actions, .collection-views { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.management-toolbar { min-height: 54px; font-size: .82rem; padding: 10px 0; }
+.management-toolbar .checkbox-line { margin: 0; }
+.management-toolbar .filter-toggle { margin-left: auto; }
+.bulk-actions { padding: 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); gap: 8px; }
+.collection-views { gap: 5px; margin-bottom: 15px; }
+.collection-views button { padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: .85rem; }
+.collection-views button.active { background: #f0f0f0; color: #252525; font-weight: 600; }
+.saved-view-details { margin-bottom: 12px; font-size: .82rem; }
+.saved-view-details > summary { color: var(--muted); }
+.saved-view-details .saved-views { margin-top: 12px; }
+.library-layout.filters-collapsed { grid-template-columns: minmax(0, 1fr); }
+.library-layout.filters-collapsed > .filters { display: none; }
+.library-layout.filters-visible { align-items: start; }
+.selectable-paper { display: flex; align-items: flex-start; gap: 14px; border-bottom: 1px solid var(--line); padding: 20px 0 16px; }
+.selectable-paper > input { margin-top: 28px; flex-shrink: 0; }
+.selectable-paper-content { flex: 1; min-width: 0; }
+.selectable-paper .paper-row { border: 0; padding: 0; }
+.selectable-paper .paper-reason { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.paper-quick-actions { display: flex; align-items: center; gap: 16px; margin-top: 8px; font-size: .78rem; }
+.paper-quick-actions .text-button { color: var(--muted); }
+.archive-select-row { display: flex; align-items: center; gap: 14px; }
+.archive-select-row > input { flex-shrink: 0; }
+.archive-select-row .archive-row { flex: 1; min-width: 0; }
+.report-manage { margin: 0 0 20px; font-size: .83rem; }
+.report-manage > summary { color: var(--muted); }
+.report-manage .inline-actions { margin-top: 12px; flex-wrap: wrap; }
+.confirm-dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100vh - 40px); overflow: auto; padding: 25px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: inherit; box-shadow: 0 18px 80px #0003; }
+.confirm-dialog::backdrop { background: #0005; }
+.confirm-dialog h2 { font-size: 1.15rem; }
+.confirm-description { color: var(--muted); font-size: .87rem; }
+.confirm-dialog .inline-actions { justify-content: flex-end; margin-top: 20px; }
+.danger-text { color: #b43d36 !important; }
+.button.danger { background: #b43d36; color: white; border-color: #b43d36; }
+html[data-theme=dark] .collection-views button.active { background: #363636; color: #eee; }
+html[data-theme=dark] .danger-text { color: #ee9690 !important; }
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; gap: 10px; }
+  .desktop-controls { margin-right: 0; }
+  .topbar > span:last-child { display: none; }
+  .library-layout.filters-visible { display: flex; flex-direction: column; gap: 16px; }
+  .library-layout.filters-visible > .filters, .library-layout > .library-results { width: 100%; }
+  .selectable-paper { gap: 10px; }
+  .management-toolbar { gap: 10px; }
+  .collection-views button { padding: 8px 10px; }
+  .archive-select-row { gap: 9px; }
+}

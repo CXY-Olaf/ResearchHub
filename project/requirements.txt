@@ -1,0 +1,43 @@
+# Single Python dependency list for this project.
+# Install: python -m pip install -r requirements.txt
+# EXE users do not need to install these dependencies.
+
+# Application runtime (pinned versions)
+annotated-doc==0.0.4
+annotated-types==0.6.0
+anyio==4.13.0
+attrs==23.1.0
+beautifulsoup4==4.12.3
+certifi==2026.2.25
+click==8.3.3
+colorama==0.4.6
+fastapi==0.136.1
+greenlet==3.3.2
+h11==0.14.0
+httpcore==1.0.2
+httpx==0.28.1
+idna==3.7
+jsonschema==4.23.0
+jsonschema-specifications==2023.7.1
+pydantic==2.13.3
+pydantic-core==2.46.3
+python-dotenv==1.2.2
+pyyaml==6.0.1
+referencing==0.30.2
+rpds-py==0.10.6
+soupsieve==2.5
+sqlalchemy==2.0.34
+starlette==1.0.0
+typing-extensions==4.15.0
+typing-inspection==0.4.2
+tzdata==2023.3
+uvicorn==0.46.0
+pypdf==6.7.3
+
+# Tests
+pytest==9.0.3
+pytest-timeout==2.4.0
+playwright==1.58.0
+
+# Manual EXE builds
+pyinstaller==6.19.0

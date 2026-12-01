@@ -1,0 +1,6 @@
+.npm-cache/
+node_modules/
+dist/
+*.tsbuildinfo
+browser-*.png
+.qa/

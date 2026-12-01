@@ -1,0 +1,42 @@
+version: '1.0'
+clusters:
+  - id: duplex
+    name: 全双工与接话
+    arxiv: '(all:"full duplex" OR all:"duplex dialogue" OR all:"simultaneous listening and speaking" OR all:"turn taking" OR all:"barge-in" OR all:"backchannel" OR all:"spoken dialogue")'
+    github: 'full-duplex speech'
+    terms: [full duplex, full-duplex, duplex dialogue, turn taking, turn-taking, barge-in, backchannel, spoken dialogue]
+  - id: streaming_video
+    name: 流式音视频理解
+    arxiv: '(all:"streaming video" OR all:"online video understanding" OR all:"real-time multimodal" OR all:"audiovisual streaming" OR all:"continuous perception" OR all:"streaming VLM" OR all:"omni-modal")'
+    github: 'streaming video understanding'
+    terms: [streaming video, online video, real-time multimodal, audiovisual streaming, continuous perception, streaming vlm, omni-modal]
+  - id: proactive
+    name: 主动提醒与纠错
+    arxiv: '((all:"proactive" OR all:"reminder" OR all:"intervention" OR all:"correction" OR all:"when to speak" OR all:"response timing") AND (all:"video" OR all:"multimodal" OR all:"dialogue" OR all:"agent"))'
+    github: 'proactive multimodal'
+    terms: [proactive, anticipation, reminder, alert, intervention, correction, event-triggered, response timing, when to speak]
+  - id: memory
+    name: 流式记忆与状态
+    arxiv: '((all:"streaming memory" OR all:"long-term memory" OR all:"episodic memory" OR all:"memory consolidation" OR all:"recurrent state" OR all:"KV cache") AND (all:"video" OR all:"multimodal" OR all:"agent" OR all:"speech"))'
+    github: 'video memory agent'
+    terms: [streaming memory, long-term memory, episodic memory, semantic memory, memory consolidation, forgetting, retrieval, recurrent state, kv cache]
+  - id: spatial
+    name: 空间记忆与物体状态
+    arxiv: '((all:"egocentric" OR all:"spatial memory" OR all:"object permanence" OR all:"scene graph" OR all:"spatial grounding" OR all:"audio-visual spatial") AND (all:"video" OR all:"agent" OR all:"multimodal"))'
+    github: 'spatial memory video'
+    terms: [egocentric, spatial memory, object permanence, object-centric, scene graph, spatial grounding, audio-visual spatial, slam]
+  - id: compression
+    name: 时序压缩与层级记忆
+    arxiv: '(all:"video token compression" OR all:"temporal redundancy" OR all:"streaming token merging" OR all:"adaptive frame selection" OR all:"hierarchical memory" OR all:"event segmentation")'
+    github: 'video token compression'
+    terms: [video token compression, temporal redundancy, streaming token merging, adaptive frame selection, hierarchical memory, event segmentation]
+  - id: asynchronous
+    name: 异步 Agent 与任务修订
+    arxiv: '((all:"asynchronous agent" OR all:"thinker talker" OR all:"foreground background" OR all:"task interruption" OR all:"state update" OR all:"tool use") AND (all:"real-time" OR all:"streaming" OR all:"multimodal" OR all:"dialogue"))'
+    github: 'asynchronous multimodal agent'
+    terms: [asynchronous agent, foreground background, thinker talker, thinker-talker, fast slow, tool use, task interruption, state update]
+  - id: transferable
+    name: 可迁移预测表征与在线决策
+    arxiv: '((all:"JEPA" OR all:"joint embedding predictive" OR all:"latent prediction" OR all:"rate-distortion" OR all:"world model" OR all:"state-space") AND (all:"video" OR all:"online" OR all:"multimodal"))'
+    github: 'video JEPA'
+    terms: [representation prediction, jepa, joint embedding predictive, latent prediction, world model, state-space, rate-distortion, online optimization]

@@ -1,0 +1,35 @@
+version: '1.0'
+timezone: Asia/Shanghai
+overlap_days: 7
+history_days: 90
+arxiv_page_size: 20
+arxiv_max_pages: 2
+max_candidates: 200
+github_page_size: 5
+github_max_pages: 1
+github_query_limit: 3
+conference_year_limit: 1
+conference_detail_limit: 3
+conference_candidate_limit: 60
+verify_limit: 8
+deep_read_limit: 2
+auto_document_outputs: true
+report_limit: 23
+highlight_limit: 8
+related_limit: 15
+http_timeout: 25
+http_retries: 1
+max_response_mb: 32
+max_job_seconds: 900
+max_model_calls: 12
+cache_hours: 6
+min_relevance: 25
+score_weights: {relevance: 0.45, transferability: 0.2, evidence: 0.15, novelty: 0.1, openness: 0.1}
+watch_repositories: []
+saved_views:
+  - id: duplex_memory_proactive
+    name: 音视频全双工＋记忆＋主动提醒
+    filters: {domain: audiovisual_streaming, task: proactive_reminder, method: memory_retrieval, duplex: audio_visual}
+  - id: av_runtime
+    name: 推理仅需音视频
+    filters: {runtime_av_only: 'true'}

@@ -1,0 +1,22 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import './design-tokens.css'
+import './style.css'
+import './theme.css'
+import './focus.css'
+import './dark.css'
+import './prompts.css'
+import './management.css'
+import './task-history.css'
+import './documents.css'
+import './planning.css'
+import './workflow.css'
+import './library.css'
+import './briefing.css'
+import './settings.css'
+import './ui-system.css'
+import { initializeTheme } from './theme-preferences'
+
+initializeTheme()
+createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

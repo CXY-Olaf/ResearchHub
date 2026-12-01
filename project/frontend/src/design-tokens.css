@@ -1,0 +1,32 @@
+/* Shared visual vocabulary. Components use semantic names, never theme checks. */
+:root {
+  --font-ui: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 15px;
+  --text-lg: 16px; --text-xl: 20px; --text-title: 28px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius-control: 8px; --radius-panel: 12px; --radius-dialog: 16px;
+  --canvas: #fafbfc; --surface: #ffffff; --surface-subtle: #f5f7f9; --sidebar-surface: #f4f6f8;
+  --text-primary: #252d37; --text-secondary: #4c5867; --text-muted: #5f6c7c;
+  --border-subtle: #e1e6ec; --border-control: #bcc6d1;
+  --action-bg: #263f38; --action-fg: #ffffff; --action-hover: #1c302a;
+  --accent: #245f52; --accent-soft: #eaf2ee; --focus-ring: #3b7c6b;
+  --danger-fg: #a03338; --danger-bg: #fff0f1;
+  --success-fg: #2e684c; --success-bg: #edf6f0;
+  --warning-fg: #80551d; --warning-bg: #fff5df;
+  --info-fg: #2c5b82; --info-bg: #edf4fb;
+  --shadow-menu: 0 8px 28px #182a3b14; --shadow-dialog: 0 24px 80px #1524382e;
+  --motion-fast: 120ms; --motion-medium: 180ms; --sidebar-width: 232px; --bottom-bar-height: 68px;
+}
+html[data-theme="dark"] {
+  --canvas: #181d23; --surface: #20262e; --surface-subtle: #272f39; --sidebar-surface: #1c222a;
+  --text-primary: #e8edf3; --text-secondary: #c0cad6; --text-muted: #a5b2c2;
+  --border-subtle: #35404e; --border-control: #596778;
+  --action-bg: #b3d8c8; --action-fg: #132d23; --action-hover: #cee8db;
+  --accent: #add3c3; --accent-soft: #293f36; --focus-ring: #92c9b3;
+  --danger-fg: #f0a2a8; --danger-bg: #43292e;
+  --success-fg: #a8d4b8; --success-bg: #243b2e;
+  --warning-fg: #e6c38d; --warning-bg: #403425;
+  --info-fg: #aacde9; --info-bg: #253848;
+  --shadow-menu: 0 10px 32px #0004; --shadow-dialog: 0 24px 80px #0008;
+}

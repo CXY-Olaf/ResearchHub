@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --basetemp=tests/.artifacts/pytest"
+cache_dir = "tests/.artifacts/pytest-cache"
+norecursedirs = [".artifacts", "node_modules", ".venv", "build", "dist"]

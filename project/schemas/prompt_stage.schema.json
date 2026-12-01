@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bounded abstract-level optional AI stage",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["feature", "items"],
+  "properties": {
+    "feature": {"enum": ["screen", "classify", "verify", "synthesize"]},
+    "items": {"type": "array", "maxItems": 8, "items": {"oneOf": [{"$ref": "#/$defs/screen"}, {"$ref": "#/$defs/classify"}, {"$ref": "#/$defs/note"}]}}
+  },
+  "$defs": {
+    "screen": {
+      "type": "object", "additionalProperties": false,
+      "required": ["paper_id", "score", "reason", "quote"],
+      "properties": {
+        "paper_id": {"type": "string", "minLength": 1, "maxLength": 200},
+        "score": {"type": "number", "minimum": 0, "maximum": 100},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 600},
+        "overview": {"type": "string", "minLength": 1, "maxLength": 600},
+        "keywords": {"type": "array", "maxItems": 8, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 60}},
+        "quote": {"type": "string", "minLength": 8, "maxLength": 400}
+      }
+    },
+    "classify": {
+      "type": "object", "additionalProperties": false,
+      "required": ["paper_id", "tags", "reason", "quote"],
+      "properties": {
+        "paper_id": {"type": "string", "minLength": 1, "maxLength": 200},
+        "tags": {
+          "type": "object", "additionalProperties": false, "required": ["domain", "task", "method"],
+          "properties": {
+            "domain": {"type": "array", "maxItems": 12, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
+            "task": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
+            "method": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}}
+          }
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 600},
+        "quote": {"type": "string", "minLength": 8, "maxLength": 400}
+      }
+    },
+    "note": {
+      "type": "object", "additionalProperties": false,
+      "required": ["paper_id", "text", "quote"],
+      "properties": {
+        "paper_id": {"type": "string", "minLength": 1, "maxLength": 200},
+        "text": {"type": "string", "minLength": 1, "maxLength": 900},
+        "quote": {"type": "string", "minLength": 8, "maxLength": 400}
+      }
+    }
+  }
+}

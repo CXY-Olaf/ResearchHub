@@ -29,7 +29,7 @@ def test_classifier_fallback_uses_taxonomy_version(monkeypatch):
     assert {item['classifier_version'] for item in result['tag_evidence']} == {'rules-9.7'}
 
 
-def test_partial_historical_retry_continues_source_cursor_without_creating_report(db, client, pipeline_module, monkeypatch):
+def test_partial_historical_retry_continues_source_cursor_with_immutable_coarse_reports(db, client, pipeline_module, monkeypatch):
     calls = []
     def collect(cfg, since, until, *_args, **_kwargs):
         calls.append(cfg.get('checkpoints', {}))
@@ -41,7 +41,8 @@ def test_partial_historical_retry_continues_source_cursor_without_creating_repor
     job = db.create_job(job_request(kind='historical'))[0]
     pipeline_module.run(db, db.claim('first'), 'first')
     assert db.job(job['id'])['status'] == 'partial'
-    assert db.report(job['report_date']) is None
+    original = db.report(job['report_date'])
+    assert original is not None
     binding_snapshot = db.job(job['id'])['checkpoint']['prompt_bindings']
     response = client.post('/api/jobs/' + job['id'] + '/retry')
     assert response.status_code == 200, response.text
@@ -49,8 +50,10 @@ def test_partial_historical_retry_continues_source_cursor_without_creating_repor
     pipeline_module.run(db, db.claim('second'), 'second')
     assert len(calls) == 2
     assert calls[1]['arxiv|history-resume']['next_cursor'] == 20
-    assert db.job(job['id'])['status'] == 'completed'
-    assert db.report(job['report_date']) is None
+    assert response.json()['id'] != job['id']
+    assert db.job(response.json()['id'])['status'] == 'completed'
+    assert db.report(job['report_date'], original['revision_id']) == original
+    assert db.report(job['report_date'])['revision_id'] != original['revision_id']
     assert client.get('/api/papers').json()['total'] == 2
 
 

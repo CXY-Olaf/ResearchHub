@@ -10,6 +10,7 @@ from .preferences import daily_preferences
 from .settings import atomic_json, config, now
 from .research_plan import effective_config, get_plan, run_planning_job
 from .db import identities
+from .coarse_reading import needs_review
 
 
 class Cancelled(Exception):
@@ -34,9 +35,12 @@ def run(store, job, owner):
     if 'execution_config' in state:
         frozen = state['execution_config']
         cfg = {**cfg, 'sources': copy.deepcopy(frozen['sources']), 'queries': copy.deepcopy(frozen['queries'])}
+        if state.get('research_plan_revision'):
+            cfg['preferences']['watch_repositories'] = copy.deepcopy(frozen.get('source_preferences', {}).get('watch_repositories', []))
     else:
         cfg = effective_config(store, cfg)
         state['execution_config'] = copy.deepcopy({key: cfg.get(key, {}) for key in ('sources', 'queries')})
+        state['execution_config']['source_preferences'] = {'watch_repositories': copy.deepcopy(cfg.get('preferences', {}).get('watch_repositories', []))}
         state['research_plan'] = get_plan(store, defaults=cfg)
         state['research_plan_revision'] = state['research_plan']['revision']
     preferences = cfg['preferences']
@@ -69,10 +73,28 @@ def run(store, job, owner):
         if previous is not None:
             return previous
         check()
-        remaining = max(0, int(preferences.get('max_model_calls', 2)) - reserved_calls())
         scope = (state.get('research_plan') or {}).get('topics') or []
-        result = prompt_analysis.run_stage(feature, state['prompt_bindings'][feature], candidates,
-                                           store.root, remaining, cancelled, emit, scope)
+        batches = [candidates[i:i + prompt_analysis.MAX_PAPERS] for i in range(0, len(candidates), prompt_analysis.MAX_PAPERS)] if feature in ('screen', 'classify') else [candidates]
+        results = []
+        saved_batches = state.setdefault('prompt_batches', {}).setdefault(feature, {})
+        for batch in batches or [[]]:
+            check()
+            key = ','.join(p['id'] for p in batch)
+            result = saved_batches.get(key)
+            if result is None:
+                remaining = max(0, int(preferences.get('max_model_calls', 2)) - reserved_calls())
+                result = prompt_analysis.run_stage(feature, state['prompt_bindings'][feature], batch,
+                                                   store.root, remaining, cancelled, emit, scope)
+                saved_batches[key] = result
+                store.stage(jid, '摘要分析', state, owner=owner)
+            results.append(result)
+        result = dict(results[0])
+        result['items'] = [item for batch in results for item in batch.get('items', [])]
+        result['model_calls_actual'] = sum(batch.get('model_calls_actual', 0) for batch in results)
+        unfinished = [batch for batch in results if batch['status'] not in ('completed', 'disabled')]
+        if unfinished:
+            result.update(status='partial' if result['items'] else unfinished[0]['status'], reason=unfinished[0]['reason'])
+        result['batches'] = len(results)
         check()
         state['prompt_runs'].append(result)
         emit('模板阶段完成', {'feature': feature, 'status': result['status'],
@@ -208,7 +230,7 @@ def run(store, job, owner):
                     excluded_counts[source] = excluded_counts.get(source, 0) + 1
                     continue
                 candidate.update(collectors.classify(candidate))
-                saved, event_type = store.upsert_paper(candidate, jid)
+                saved, event_type = store.upsert_paper(candidate, jid, candidate=True)
                 saved['event_type'] = event_type
                 if not saved.get('in_trash') and (saved['id'] not in merged or event_type != 'unchanged'):
                     merged[saved['id']] = saved
@@ -221,8 +243,11 @@ def run(store, job, owner):
             store.stage(jid, '相关性筛选', state, owner=owner)
         papers = state['papers'] = [paper for paper in state['papers'] if paper['id'] not in purged]
         changed_papers = [paper for paper in papers if paper.get('event_type') not in ('unchanged', 'merge_pending')]
-        analysis_papers = changed_papers if state['incremental'] else papers
-        if state['incremental'] and not changed_papers and previous_report:
+        changed_ids = {p['id'] for p in changed_papers}
+        analysis_papers = [p for p in papers if p['id'] in changed_ids or needs_review(p, state['prompt_bindings'])] if state['incremental'] else papers
+        analysis_papers = sorted([p for p in analysis_papers if p.get('relevance', {}).get('score', 0) >= int(preferences.get('min_relevance', 25))], key=lambda p: p.get('relevance', {}).get('score', 0), reverse=True)[:int(preferences.get('report_limit', 25))]
+        state['coarse_review_target_ids'] = [p['id'] for p in analysis_papers]
+        if state['incremental'] and not analysis_papers and previous_report:
             # No AI or full-text stages are replayed just to check for updates.
             state['prompt_runs'] = copy.deepcopy(previous_report.get('prompt_runs', []))
             for result in state['prompt_runs']:
@@ -241,7 +266,8 @@ def run(store, job, owner):
         persist_suggestions(papers, screened)
         store.stage(jid, '相关性筛选', state, owner=owner)
         stage('交叉分类')
-        classified = apply_prompt_stage('classify', sorted(analysis_papers, key=lambda p: p.get('relevance', {}).get('score', 0), reverse=True))
+        classification_papers = [p for p in analysis_papers if not state['prompt_bindings']['screen'].get('enabled') or p.get('ai_suggestions', {}).get('screen', {}).get('overview')]
+        classified = apply_prompt_stage('classify', sorted(classification_papers, key=lambda p: p.get('relevance', {}).get('score', 0), reverse=True))
         persist_suggestions(papers, classified)
         store.stage(jid, '交叉分类', state, owner=owner)
         # Rules produce evidence-linked candidate tags; human overrides are resolved by Store.paper.
@@ -269,13 +295,24 @@ def run(store, job, owner):
         record_reading_stage([])
         check()
         if job['kind'] == 'historical':
+            from .report_selection import review_items
+            reviewed = review_items(papers, preferences, state['prompt_bindings'])
+            state['coarse_reviewed_ids'] = [p['id'] for p in reviewed]
+            store.stage(jid, '历史粗读记录保存', state, owner=owner)
+            # Historical papers need the same committed report provenance as daily papers.
+            report = archive(store, {**job, 'checkpoint': state}, papers, collection.get('coverage', []), [])
             state['historical_indexed'] = len(papers)
             store.stage(jid, '历史索引完成', state, owner=owner)
-            store.finish(jid, 'partial' if any(c['status'] not in ('success', 'empty') for c in collection.get('coverage', [])) else 'completed', counts={'papers': len(papers)}, owner=owner)
+            incomplete = any(needs_review(p, state['prompt_bindings']) for p in analysis_papers)
+            incomplete = incomplete or any(r.get('status') not in ('completed','disabled','skipped') for r in state['prompt_runs'])
+            incomplete = incomplete or any(c['status'] not in ('success','empty') for c in collection.get('coverage', []))
+            store.finish(jid, 'partial' if incomplete or report['status'] == 'partial' else 'completed', counts={'papers': len(papers), 'reviewed_count': len(reviewed)}, owner=owner)
             return
         stage('生成汇报')
         daily_papers = snapshot_daily_papers(store, {**job, 'checkpoint': state}, papers)
-        report_candidates = select_daily_papers(daily_papers, preferences)
+        from .report_selection import review_items
+        report_candidates = [p for p in review_items(daily_papers, preferences, state['prompt_bindings'])
+                             if p.get('event_type') != 'unchanged']
         apply_prompt_stage('synthesize', report_candidates)
         store.stage(jid, '生成汇报', state, owner=owner)
         # If every primary source failed, retain the diagnostic report but mark incomplete.

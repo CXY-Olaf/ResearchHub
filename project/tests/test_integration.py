@@ -205,8 +205,8 @@ def test_pipeline_hard_exit_during_merge_resumes_without_losing_new_events(db, m
     monkeypatch.setattr(pipeline.collectors, 'collect', lambda *_args, **_kwargs: calls.append('collect') or {
         'papers': candidates, 'coverage': [{'source': 'synthetic', 'query': 'fixture', 'status': 'success'}]})
     real_upsert = db.upsert_paper
-    def crash_after_commit(candidate, *args, **kwargs):
-        result = real_upsert(candidate, *args, **kwargs)
+    def crash_after_commit(paper_candidate, *args, **kwargs):
+        result = real_upsert(paper_candidate, *args, **kwargs)
         raise SystemExit('synthetic hard worker termination after paper commit')
     monkeypatch.setattr(db, 'upsert_paper', crash_after_commit)
     with pytest.raises(SystemExit):

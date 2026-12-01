@@ -22,7 +22,8 @@ def safe_text(value):
 def render(report: dict) -> str:
     s = report['summary']
     coarse = report.get('reading_mode') == 'coarse'
-    overview = (f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；粗读推荐 {len(report['items'])} 条。" if coarse else
+    detailed = report.get('reviewed_items', report['items']) if coarse else report['items']
+    overview = (f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；粗读记录 {len(detailed)} 篇，优先推荐 {len(report['items'])} 篇。" if coarse else
                 f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；完成精读 {s['deep_reads']} 篇；待精读 {s['deferred']} 篇。")
     lines = [f"# 研究日报 · {report['report_date']}", '',
              f"版本 `{report['revision_id']}` · 生成于 {report['created_at']} · 状态：{report['status']}", '',
@@ -33,14 +34,14 @@ def render(report: dict) -> str:
     lines += ['- ' + h for h in report['highlights']] or ['本次没有发现符合筛选条件的新增内容。']
     if report.get('ai_summary', {}).get('items'):
         lines += ['', '### 摘要级综合依据', '']
-        by_id = {p['id']: p for p in report['items']}
+        by_id = {p['id']: p for p in detailed}
         for item in report['ai_summary']['items']:
             paper = by_id.get(item['paper_id'], {})
             lines += [f"- [{safe_text(paper.get('title', item['paper_id']))}]({paper.get('url', '')})：{safe_text(item['text'])}",
                       f"  原文摘要摘录：{safe_text(item['quote'])}"]
-    lines += ['', '## 重点论文', '']
-    for index, p in enumerate(report['items']):
-        if index == report.get('featured_count', 8):
+    lines += ['', '## 本轮粗读记录' if coarse else '## 重点论文', '']
+    for index, p in enumerate(detailed):
+        if not coarse and index == report.get('featured_count', 8):
             lines += ['## 其他相关条目（按推荐顺序）', '']
         tags = p.get('tags', {})
         lines += [f"### {safe_text(p['title'])}", '',
@@ -135,15 +136,23 @@ def archive(store, job, papers, coverage, readings):
     limit = int(preference.get('report_limit', 23))
     from .report_selection import select_items
     coarse = job['checkpoint'].get('workflow') == 'coarse'
-    selected, selection = select_items(papers, preference, coverage, enforce=coarse)
+    bindings = job['checkpoint'].get('prompt_bindings', {})
+    from .coarse_reading import needs_review, pending_reason
+    eligible_reviews = [p for p in papers if not needs_review(p, bindings)] if coarse else papers
+    selected, selection = select_items(eligible_reviews, preference, coverage, enforce=coarse)
+    from .report_selection import review_items
+    reviewed = review_items(papers, preference, bindings) if coarse else list(selected)
+    selected_ids = {p['id'] for p in selected}
+    reviewed = selected + [p for p in reviewed if p['id'] not in selected_ids]
+    selection['reviewed_count'] = len(reviewed)
     reading_order = {p['id']: index for index, p in enumerate(selected[:preference['deep_read_limit']])}
     by_paper = {reading.get('paper_id'): reading for reading in readings if reading.get('paper_id') in reading_order}
     readings = sorted(by_paper.values(), key=lambda reading: reading_order[reading['paper_id']])
     if coarse:
         readings = []
-    backgrounds = [p for p in relevant if p.get('event_type') == 'old_discovered']
+    backgrounds = [p for p in reviewed if p.get('event_type') == 'old_discovered']
     if backgrounds:
-        gaps_background = f'首次发现 {len(backgrounds)} 篇窗口外或发表日期未知的背景资料，已入论文库；未计入今日新论文。'
+        gaps_background = f'首次发现 {len(backgrounds)} 篇窗口外或发表日期未知的背景资料，已纳入本轮粗读记录和论文库；未计入今日新论文。'
     else:
         gaps_background = ''
     completed = [r for r in readings if r.get('status') == 'completed']
@@ -154,8 +163,15 @@ def archive(store, job, papers, coverage, readings):
     ai_summary = next((r for r in prompt_runs if r['feature'] == 'synthesize' and r['status'] == 'completed'), {'items': []})
     summary = {'new_papers': sum(p.get('event_type') == 'new_paper' for p in relevant),
                'updates': sum(p.get('event_type') not in ('new_paper', 'old_discovered', 'unchanged', 'merge_pending') for p in relevant),
-               'deep_reads': len(completed), 'deferred': max(0, len(relevant) - len(completed)), 'total': len(papers), 'processed_this_run': processed_this_run}
+               'deep_reads': len(completed), 'deferred': max(0, len(relevant) - len(completed)), 'total': len(papers), 'processed_this_run': processed_this_run,
+               'reviewed_count': len(reviewed)}
     gaps = ['规则分类仅依据已抓取摘要，等待人工或全文分析确认。']
+    target_ids = set(job['checkpoint'].get('coarse_review_target_ids', [p['id'] for p in relevant]))
+    review_targets = [p for p in papers if p['id'] in target_ids]
+    review_gap = pending_reason(review_targets, bindings) if coarse else ''
+    if review_gap:
+        gaps.append(review_gap)
+    selection['pending_review_count'] = sum(needs_review(p, bindings) for p in review_targets) if coarse else 0
     if gaps_background:
         gaps.append(gaps_background)
     if failures:
@@ -165,22 +181,25 @@ def archive(store, job, papers, coverage, readings):
     gaps += [r.get('error') for r in readings if r.get('error')]
     gaps += [f"{r['feature']} 模板阶段 {r['status']}：{r.get('reason', '')}" for r in optional_gaps]
     if len(relevant) > limit:
-        gaps.append(f'首页预算只展示 {limit} 篇，其余在论文库。')
+        gaps.append(f'本轮最多选择 {limit} 篇进行粗读；未完成粗读的候选不会自动进入论文库。')
     report = {'schema_version': '1.0', 'id': rid, 'report_date': job['report_date'], 'revision_id': rid,
               'reading_mode': 'coarse' if coarse else 'legacy',
-              'status': 'partial' if failures or optional_gaps else 'completed', 'created_at': now(), 'job_id': job['id'],
+              'status': 'partial' if failures or optional_gaps or review_gap else 'completed', 'created_at': now(), 'job_id': job['id'],
               'summary': summary, 'selection': selection, 'highlights': [], 'items': selected, 'featured_count': min(int(preference.get('highlight_limit', 8)), 8, len(selected)), 'readings': completed,
               'coverage': coverage, 'gaps': list(dict.fromkeys(gaps)),
               'prompt_bindings': prompt_bindings, 'prompt_runs': prompt_runs, 'ai_summary': ai_summary,
               'research_plan': job['checkpoint'].get('research_plan')}
+    if coarse:
+        report.update(reviewed_items=reviewed, reviewed_count=len(reviewed))
     for p in selected[:5]:
         report['highlights'].append(f"{safe_text(p['title'])}：{p.get('event_type')}。{p.get('relevance', {}).get('reason', '')}")
     if not selected:
-        report['highlights'] = ['本次检查未发现可报告的相关新增；请结合下方来源覆盖与缺口阅读。']
+        report['highlights'] = ([f'已完成 {len(reviewed)} 篇粗读；本次没有符合日期与来源比例要求的优先推荐。'] if reviewed else
+                                [review_gap or '本次没有符合条件且完成粗读的论文；请结合来源覆盖与缺口查看原因。'])
     report['manifest'] = {'schema_version': '1.0', 'report_date': job['report_date'], 'revision_id': rid,
                           'research_plan_revision': job['checkpoint'].get('research_plan_revision', 0),
                           'job_id': job['id'], 'created_at': report['created_at'],
-                          'papers': [{'paper_id': p['id'], 'version_id': p['version_id'], 'content_hash': p['content_hash'], 'source_url': p.get('url'), 'evidence_ids': [e.get('id') for e in p.get('evidence', [])]} for p in selected],
+                          'papers': [{'paper_id': p['id'], 'version_id': p['version_id'], 'content_hash': p['content_hash'], 'source_url': p.get('url'), 'evidence_ids': [e.get('id') for e in p.get('evidence', [])]} for p in (reviewed if coarse else selected)],
                           'analyses': [{'analysis_id': r['id'], 'paper_id': r.get('paper_id'), 'content_hash': r.get('content_hash')} for r in completed],
                           'prompt_templates': [{key: value.get(key) for key in ('feature', 'template_id', 'version', 'name', 'content_hash', 'enabled')} for value in prompt_bindings.values()],
                           'analysis_templates': [{'analysis_id': r['id'], 'prompt_template': r.get('prompt_template')} for r in completed],
@@ -194,6 +213,8 @@ def archive(store, job, papers, coverage, readings):
             if not row or row['owner'] != job['owner'] or row['cancel_requested']:
                 raise RuntimeError('归档前任务所有权已丢失或用户取消')
         db.execute('INSERT OR IGNORE INTO reports VALUES(?,?,?,?,?,?)', (rid, job['report_date'], rid, job['id'], dumps(report), report['created_at']))
+        if coarse and reviewed:
+            store.admit_papers([p['id'] for p in reviewed], job['id'], owner=job.get('owner'), db=db)
     materialize_committed(store, report)
     return report
 

@@ -76,3 +76,8 @@ paper_query.py统一SQL筛选和分页、FTS排序；preferences.py提供预算�
 当前保留所有任务共用同日活动槽与单worker，包含追加精读。它使共享预算、配置切换保护和归档一致性保持简单；暂不引入并发精读槽。精读要与日报并行时，需要同时设计独立预算、配置快照与取消策略。
 
 当前TrustedHostMiddleware使用精确localhost/127.0.0.1/[::1]/testserver白名单，没有*.localhost。实际回归中evil.localhost返回400，不需要为此扩大或新增Host规则。
+
+
+完整粗读使用report.reviewed_items与正式库准入对齐，优先推荐items只承载展示策略。新候选是恢复用暂存，尚未通过摘要筛查时不出现在正式库。日报INSERT与论文准入复用一个写事务；旧空日报可通过review_repair.py创建幂等的新修订修复，不改变原日期论文事实或调用模型。
+
+LaTeX运行时在documents/latex_runtime.py隔离MiKTeX用户配置、格式与文件锁；正常可用安装保持原路径，配置失败才启用应用本地配置。受控编译子进程禁维护和ShellEscape，并保持取消/超时的进程树清理。

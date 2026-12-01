@@ -107,7 +107,8 @@ def run_document_job(store, job, owner):
     item = {'id': pending_id, 'job_id': job['id'], 'paper_id': job['paper_id'], 'kind': kind,
             'status': 'pending', 'created_at': now(), 'partial': True, 'coverage': {}, 'error': None,
             'engine_status': engine_status(), 'files': {}}
-    token = analysis._MODEL_CONFIG.set(model_config.snapshot(store.root))
+    model_snapshot = model_config.snapshot(store.root)
+    token = analysis._MODEL_CONFIG.set(model_snapshot)
     try:
         check()
         if 'paper' not in current:
@@ -136,7 +137,7 @@ def run_document_job(store, job, owner):
         outputs = []
         schema_path = work / 'content.schema.json'
         atomic_json(schema_path, SCHEMA)
-        model_id = {k: status.get(k) for k in ('mode', 'model')}
+        model_id = {**{k: status.get(k) for k in ('mode', 'model')}, 'base_url': model_snapshot.base_url}
         for index, source in enumerate(chunks):
             check()
             key = templates.digest({'schema': SCHEMA, 'template': template['content_hash'], 'source': source, 'model': model_id})
@@ -144,7 +145,11 @@ def run_document_job(store, job, owner):
             if cached.exists():
                 result = validate_result(decode(cached.read_text(encoding='utf-8')), source, kind)
             else:
-                used = sum(e['message'] == '模型调用开始' for e in store.job(job['id'])['events'])
+                with store.connect() as db:
+                    used = db.execute("SELECT COUNT(*) FROM job_events WHERE job_id=? AND message='模型调用开始'", (job['id'],)).fetchone()[0]
+                    uncertain = db.execute("SELECT 1 FROM job_events WHERE job_id=? AND message='模型调用开始' AND json_extract(data,'$.call_id')=? LIMIT 1", (job['id'], key[:32])).fetchone()
+                if uncertain and 'worker lease expired' in (job.get('error') or ''):
+                    raise templates.DocumentError('上一轮该分块已发出请求但结果未保存；为避免自动重复消费，已暂停。确认后可在任务记录明确重试。', 503)
                 if used >= budget:
                     break
                 checkpoint(f'文档：处理正文块 {index + 1}/{len(chunks)}')
@@ -181,7 +186,7 @@ def run_document_job(store, job, owner):
             return
         checkpoint('文档：LaTeX 排版与编译')
         (work / 'document.tex').write_text(tex, encoding='utf-8')
-        compile_pdf(work, cancelled, timeout=min(90, seconds))
+        compile_pdf(work, cancelled, timeout=min(90, seconds), runtime_root=store.root / 'runtime' / 'latex')
         check()
         final = base / 'revisions' / artifact_id
         final.mkdir(parents=True, exist_ok=True)
@@ -194,7 +199,7 @@ def run_document_job(store, job, owner):
             if path.is_file():
                 source_files.append({'path': str(path.relative_to(store.root)), 'sha256': __import__('hashlib').sha256(path.read_bytes()).hexdigest()})
         manifest = {'schema_version': '1.0', 'id': artifact_id, 'job_id': job['id'], 'kind': kind, 'report_date': day,
-                    'paper': paper, 'template': template, 'coverage': coverage, 'source_url': current['source'].get('source_url'),
+                    'paper': paper, 'template': template, 'coverage': coverage, 'model': model_id, 'source_url': current['source'].get('source_url'),
                     'source_files': source_files, 'source_sha256': templates.digest(current['source']), 'created_at': now(),
                     'format': 'LaTeX/Beamer PDF + tex; not .pptx' if kind == 'slides' else 'XeLaTeX PDF + tex',
                     'pdf_sha256': __import__('hashlib').sha256((final / 'document.pdf').read_bytes()).hexdigest()}

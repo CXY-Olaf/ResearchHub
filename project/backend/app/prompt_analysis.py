@@ -241,8 +241,19 @@ def run_stage(feature, template_snapshot, papers, data_dir, remaining_calls, can
         return result
     except analysis.ReadingCancelled:
         return {**result, "status": "pending", "reason": "任务已取消，阶段已停止", "items": []}
-    except (jsonschema.ValidationError, jsonschema.SchemaError, KeyError, TypeError, ValueError):
-        return {**result, "status": "failed", "reason": "阶段调用或结果校验失败；未采纳未经校验的模型内容", "items": []}
+    except jsonschema.ValidationError as exc:
+        allowed = {'items','paper_id','score','reason','quote','overview','keywords','tags','domain','task','method','feature','text'}
+        field = '.'.join(str(part) if isinstance(part, int) or part in allowed else '?' for part in exc.absolute_path) or '返回结构'
+        issues = {'required':'缺少必填字段','enum':'包含未提供的论文或标签','additionalProperties':'包含不支持的字段','maxItems':'条目或标签数量超限','maxLength':'文字过长','type':'字段类型不正确'}
+        reason = f"模型结果校验失败：{field}，{issues.get(exc.validator, '不符合输出要求')}；未计入已完成粗读。"
+        return {**result, 'status':'failed', 'reason':reason, 'items':[]}
+    except (jsonschema.SchemaError, KeyError, TypeError, ValueError) as exc:
+        messages = {'quote not present in supplied abstract':'引用未逐字匹配提供的摘要', 'duplicate paper id':'重复返回同一篇论文',
+                    'unsupported reading or reproduction claim':'包含摘要无法支持的全文或复现结论', 'verification suggestions cannot grant status':'摘要分析不能确认录用或资源发布状态'}
+        detail = messages.get(str(exc))
+        if detail is None and str(exc).startswith(('模型接口','模型返回','模型仅返回','模型应返回')):
+            detail = str(exc)[:160]
+        return {**result, "status": "failed", "reason": '粗读未完成：' + (detail or '模型返回格式不符合要求') + '；结果未采纳。', "items": []}
     except Exception:
         # No provider response, prompt body, key or raw exception can escape.
         return {**result, "status": "failed", "reason": "阶段执行失败，结果未采纳；可检查模型配置后重试", "items": []}

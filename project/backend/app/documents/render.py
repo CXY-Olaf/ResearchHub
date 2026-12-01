@@ -34,6 +34,11 @@ def render_tex(paper, template, outputs, coverage):
     slides = template['kind'] == 'slides'
     label = '部分内容' if coverage['completed_chunks'] < coverage['total_chunks'] else '正文提取范围已覆盖'
     title = paper.get('title', '论文文档')
+    def section_title(item):
+        generated = str(item['result'].get('title') or '').strip()
+        return generated if template['kind'] != 'translation' and generated else item['source']['heading']
+    def source_label(source):
+        return source['locator'] + ' / ' + source['heading']
     lines = [r'% Generated from structured, escaped text. No untrusted TeX is executed.']
     if slides:
         lines += [rf'\documentclass[aspectratio={layout["aspect_ratio"]},{layout["font_size"]}pt]{{ctexbeamer}}',
@@ -55,7 +60,7 @@ def render_tex(paper, template, outputs, coverage):
                   r'\\ 图表未做视觉核验，公式排版可能缺失。',
                   r'\par\tiny ' + escape(paper.get('url', '')), r'\end{frame}']
         if layout['show_outline']:
-            headings = list(dict.fromkeys(item['source']['heading'] for item in outputs))
+            headings = list(dict.fromkeys(section_title(item) for item in outputs))
             for start in range(0, len(headings), 6):
                 lines += [r'\begin{frame}{汇报提纲}', r'\begin{itemize}',
                           *[r'\item ' + escape(heading[:100]) for heading in headings[start:start + 6]],
@@ -69,17 +74,17 @@ def render_tex(paper, template, outputs, coverage):
             lines += [r'\tableofcontents', r'\clearpage']
     for number, item in enumerate(outputs, 1):
         source, result = item['source'], item['result']
-        heading = f'{number}. ' + source['heading']
+        heading = f'{number}. ' + section_title(item)
         paragraphs = result['paragraphs']
         if slides:
             for page, text in enumerate(_parts('\n'.join(p['text'] for p in paragraphs), 380), 1):
                 lines += [r'\begin{frame}{' + escape(heading[:90]) + '}', r'\small']
                 for point in _parts(text, 120):
                     lines += [r'\par\medskip ' + escape(point)]
-                lines += [r'\vfill{\tiny 来源：' + escape(source['locator']) + '}',
+                lines += [r'\vfill{\tiny 来源：' + escape(source_label(source)) + '}',
                           r'\note{' + escape('；'.join(result.get('notes', []))) + '}', r'\end{frame}']
         else:
-            lines += [r'\section{' + escape(heading) + '}', r'{\small 来源：' + escape(source['locator']) + '}', '']
+            lines += [r'\section{' + escape(heading) + '}', r'{\small 来源：' + escape(source_label(source)) + '}', '']
             if layout['bilingual'] and template['kind'] == 'translation':
                 lines += [r'\subsection*{原文}', escape(source['text']), r'\subsection*{译文}']
             for p in paragraphs:
@@ -90,7 +95,7 @@ def render_tex(paper, template, outputs, coverage):
     for item in outputs:
         source = item['source']
         for citation in item['result']['citations']:
-            evidence_lines.append(escape(source['locator']) + ': ' + escape(citation['quote']))
+            evidence_lines.append(escape(source_label(source)) + ': ' + escape(citation['quote']))
     if slides:
         for i in range(0, len(evidence_lines), 3):
             lines += [r'\begin{frame}{来源证据}', r'\scriptsize', r'\par\medskip '.join(evidence_lines[i:i+3]), r'\end{frame}']
@@ -117,10 +122,13 @@ def bundle_source(folder: Path, target: Path):
     return target
 
 
-def compile_pdf(folder: Path, cancelled, timeout=90):
+def compile_pdf(folder: Path, cancelled, timeout=90, runtime_root=None):
+    from .latex_runtime import (runtime_directory, profile_directory, compiler_lock,
+                                portable_environment, prepare_portable, needs_portable, run_tool)
     command = shutil.which('xelatex')
     if not command:
         raise DocumentError('未找到 XeLaTeX，文档保留待编译。', 503)
+    folder = Path(folder).resolve()
     for name in ('ustcbeamer.sty', 'ustctheme.tex', 'LICENSE'):
         if (LATEX_ROOT / name).is_file():
             shutil.copy2(LATEX_ROOT / name, folder / name)
@@ -128,27 +136,59 @@ def compile_pdf(folder: Path, cancelled, timeout=90):
         shutil.copytree(LATEX_ROOT / 'theme', folder / 'theme', dirs_exist_ok=True)
     environment = {**os.environ, 'openin_any': 'p', 'openout_any': 'p', 'shell_escape': 'f',
                    'MIKTEX_ENABLE_INSTALLER': '0', 'SOURCE_DATE_EPOCH': '0'}
-    args = [command, '-no-shell-escape', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', 'document.tex']
-    if 'miktex' in command.lower():
-        args.insert(1, '--disable-installer')
-    for pass_number in range(2):
-        with (folder / f'compile-{pass_number}.log').open('wb') as log:
-            process = subprocess.Popen(args, cwd=folder, env=environment, stdout=log, stderr=subprocess.STDOUT,
-                                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-            deadline = time.monotonic() + timeout
+    miktex = 'miktex' in command.lower()
+    runtime = runtime_directory(folder, runtime_root)
+    profile = profile_directory(command, runtime)
+    deadline = time.monotonic() + max(1, timeout)
+    base_args = ['-no-shell-escape', '-interaction=nonstopmode', '-halt-on-error', '-file-line-error']
+    def passes(env, portable=False):
+        args = [command]
+        if miktex:
+            args += ['--disable-installer']
+        if portable:
+            args += ['--miktex-disable-maintenance', '--miktex-disable-diagnose', '-no-pdf',
+                     '--undump=runtime.fmt']
+        args += base_args + ['document.tex']
+        for number in range(2):
+            log_path = folder / f'compile-{number}.log'
+            code = run_tool(args, folder, env, log_path, cancelled, deadline)
+            if code:
+                return log_path
+        if portable:
+            converter = str(Path(command).parent / ('miktex-dvipdfmx.exe' if os.name == 'nt' else 'miktex-dvipdfmx'))
+            code = run_tool([converter, '--miktex-disable-installer', '--miktex-disable-maintenance',
+                             '--miktex-disable-diagnose', '-q', '-E', '-o', 'document.pdf', 'document.xdv'],
+                            folder, env, folder / 'compile-pdf.log', cancelled, deadline)
+            if code:
+                return folder / 'compile-pdf.log'
+        return None
+    with compiler_lock(profile, cancelled, deadline):
+        hint = profile / 'portable-required'
+        failure = None
+        if not (miktex and hint.is_file()):
+            failure = passes(environment)
+        if miktex and (hint.is_file() or (failure and needs_portable(failure.read_text(encoding='utf-8', errors='replace')))):
+            if failure:
+                shutil.copy2(failure, folder / 'compile-user-setup.log')
+            local_env = portable_environment(command, profile, environment)
+            prepare_portable(command, profile, local_env, cancelled, deadline)
+            hint.write_text('Normal MiKTeX user setup was unavailable; use this isolated profile.\n', encoding='utf-8')
+            # MiKTeX 24 mis-decodes Unicode in --undump's absolute argument.
+            # A temporary local hardlink supplies an ASCII filename without a
+            # per-document 20MB format copy or a global drive/path mutation.
+            local_format = folder / 'runtime.fmt'
+            local_format.unlink(missing_ok=True)
+            shared_format = profile / 'data' / 'miktex' / 'data' / 'le' / 'xetex' / 'xelatex.fmt'
             try:
-                while process.poll() is None:
-                    if cancelled():
-                        raise InterruptedError('用户取消文档编译。')
-                    if time.monotonic() >= deadline:
-                        raise DocumentError('XeLaTeX 编译超时，保留待编译状态。', 503)
-                    time.sleep(.15)
-                if process.returncode:
-                    raise DocumentError('XeLaTeX 编译失败；请检查本机宏包、字体与编译日志。', 503)
+                try:
+                    os.link(shared_format, local_format)
+                except OSError:
+                    shutil.copy2(shared_format, local_format)
+                failure = passes(local_env, portable=True)
             finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=5)
+                local_format.unlink(missing_ok=True)
+        if failure:
+            raise DocumentError('XeLaTeX 编译失败；请检查本机宏包、字体与编译日志。', 503)
     target = folder / 'document.pdf'
     if not target.is_file() or not target.read_bytes().startswith(b'%PDF'):
         raise DocumentError('编译器未产生有效 PDF。', 503)

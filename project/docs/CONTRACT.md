@@ -113,3 +113,16 @@ migrations.apply_migrations读取schema_migrations，只执行未记录的编号
 - worker先派发文档，再派发精读，均遵守活动任务槽及桌面退出请求。精读队列固定提示词和所选论文版本，版本变化时不调用模型，要求重新选择。只在精读成功后排队所选文档。
 - 文档的直接API、任务创建和等待队列均要求存在对应论文版本的完成精读；粗读论文返回409。GET /api/documents增加readings轻量元数据，前端按paper_id合并为论文卡片，主操作为PDF下载/目录，源码与旧版本为次级操作。
 - 左下角问号/重启/电源图标使用aria-label、title和可见焦点；活动任务期间重启与退出禁用，后端仍做事务内检查。
+
+
+## 完整粗读与正式库准入
+
+Report增加reviewed_items完整粗读快照、reviewed_count及summary.reviewed_count。items仍是优先推荐子集，受近期事件、来源比例和report_limit控制；reviewed_items包含合格的旧文与复查，不受这些展示条件裁剪。JSON/Markdown/PDF和页面均用同一完整快照，旧schema缺字段时只使用其原items，不拼接之后的数据库版本。
+
+采集合并使用Store.upsert_paper(..., candidate=True)，新记录payload.library_state=candidate，列表/搜索/全选/过滤器/status计数排除候选。已在正式库的论文不会被降级；admit_papers(ids,job_id,owner,db=...)在归档写事务内把完整粗读论文标记为reviewed，添加coarse_review来源，不制造内容版本或覆盖用户笔记。历史补检先持久化粗读ID与检查点，再准入。
+
+启用screen/classify时，准入要求已校验的screen.overview及classify.tags，只有原始摘要或规则标签不计完成。按report_limit挑选并以MAX_PAPERS分批，持久化每批结果且共享任务调用预算；刷新会重新处理未完成的未变化候选。selection.pending_review_count仅计本轮选择但未完成的论文。admit_papers硬性检查本任务已保存的reports.reviewed_items包含全部待入库ID，缺失则整批拒绝；daily和historical均先归档再入库。旧库启动时执行一次来源核对，不符合要求的移回候选，不删笔记、精读、文件或内容版本；回收站不变。
+
+POST /api/reports/{today}/reconcile-library对当前正式库建立新的粗读修订，仅使用已有资料，不发网络/模型请求。内容指纹幂等，保留旧修订，活动任务返回409，历史日期不能拼入未来库状态。索引接口只返回reviewed_count而不发送reviewed_items全集。
+
+永久删除引用检查覆盖reports.reviewed_items，即使某篇未列入items推荐，也保留仍被历史粗读引用的证据目录。

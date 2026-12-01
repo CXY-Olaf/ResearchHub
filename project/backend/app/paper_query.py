@@ -4,6 +4,10 @@ from __future__ import annotations
 import json
 import re
 
+# Rows without this derived workflow field are pre-upgrade/manual library
+# records. Pending collection rows are recovery cache, not formal library.
+LIBRARY_VISIBLE_SQL = "COALESCE(json_extract(p.payload,'$.library_state'),'reviewed') <> 'candidate'"
+
 def _split(value):
     return set(str(value).split(',')) if value else set()
 
@@ -78,7 +82,7 @@ def filter_options(store, trash=False, taxonomy=None):
             "substr(json_extract(p.payload,'$.published'),1,4) AS year,"
             "json_extract(p.payload,'$.venue') AS venue," + tag_columns +
             " FROM papers p LEFT JOIN annotations a ON a.paper_id=p.id WHERE " +
-            ('' if trash else 'NOT ') + 'EXISTS(SELECT 1 FROM paper_trash t WHERE t.paper_id=p.id)').fetchall()
+            ('' if trash else 'NOT ') + 'EXISTS(SELECT 1 FROM paper_trash t WHERE t.paper_id=p.id) AND ' + LIBRARY_VISIBLE_SQL).fetchall()
     result = {}
     for field, name in (('source', 'sources'), ('year', 'years'), ('venue', 'venues')):
         values = Counter(row[field] for row in rows if isinstance(row[field], str) and row[field].strip()
@@ -122,7 +126,7 @@ def query_papers(store, filters: dict, taxonomy: dict) -> dict:
     page_size = max(1, min(100, int(filters.get('page_size', 20))))
     ids_only = filters.get('selection') == 'ids'
     empty = {'ids': [], 'total': 0} if ids_only else {'items': [], 'total': 0, 'page': page, 'page_size': page_size}
-    conditions, args = [], []
+    conditions, args = [LIBRARY_VISIBLE_SQL], []
 
     def isin(expression, values):
         args.append(json.dumps(sorted(values), ensure_ascii=False))

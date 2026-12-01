@@ -32,7 +32,7 @@ def hub(tmp_path, monkeypatch):
             else:
                 item = {'paper_id': context['papers'][0]['paper_id'], 'quote': quote}
                 if feature == 'screen':
-                    item.update(score=94, reason='合成摘要的相关性建议')
+                    item.update(score=94, reason='合成摘要的相关性建议', overview='合成摘要介绍流式记忆方法，仅用于验证粗读流程。')
                 elif feature == 'classify':
                     item.update(tags={'domain': ['video_streaming'], 'task': ['continuous_perception'], 'method': ['memory_retrieval']}, reason='合成摘要的候选分类')
                 else:

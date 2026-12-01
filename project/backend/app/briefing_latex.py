@@ -96,47 +96,83 @@ def _contents_title(title, limit):
     return title
 
 
+def _coarse_papers(report):
+    # An explicit snapshot (including []) is authoritative. Legacy revisions
+    # keep their original saved list; rendering never queries today's library.
+    reviewed = report.get('reviewed_items')
+    reviewed = reviewed if isinstance(reviewed, list) else report.get('items') or []
+    by_id = {paper['id']: paper for paper in reviewed}
+    priority = []
+    seen = set()
+    for paper in report.get('items') or []:
+        pid = paper['id']
+        if pid in by_id and pid not in seen:
+            priority.append(by_id[pid])
+            seen.add(pid)
+    return priority + [paper for pid, paper in by_id.items() if pid not in seen], seen
+
+
+def _review_label(paper, recommended):
+    event = paper.get('event_type')
+    if event == 'old_discovered':
+        return '补录旧文'
+    if event == 'unchanged':
+        return '已收录复查'
+    return '优先推荐' if recommended else '本轮其他粗读'
+
+
 def render_tex(report, template, taxonomy=None):
     taxonomy = taxonomy or {}
-    papers = report.get('items') or []
+    papers, recommended_ids = _coarse_papers(report)
     summary = report.get('summary') or {}
     selection = report.get('selection') or {}
     summaries = {item.get('paper_id'): item.get('text') for item in report.get('ai_summary', {}).get('items', [])}
     body = [r'\thispagestyle{empty}', r'\vspace*{24mm}', r'{\large\color{briefaccent} ResearchHub · 研究工作台}\par',
             r'\vspace{15mm}', r'{\Huge\bfseries 每日粗读汇报}\par', r'\vspace{8mm}',
             r'{\Large ' + escape(report['report_date']) + r'}\par', r'\vspace{12mm}',
-            escape(f"推荐阅读 {len(papers)} 篇 · 新增 {summary.get('new_papers', 0)} 篇 · 更新 {summary.get('updates', 0)} 项") + r'\par',
-            r'\vfill', r'\textbf{本次收集说明}\par']
+            escape(f"完整粗读 {len(papers)} 篇 · 优先推荐 {len(recommended_ids)} 篇 · 新增 {summary.get('new_papers', 0)} 篇 · 更新 {summary.get('updates', 0)} 项") + r'\par',
+            r'\vfill', r'\textbf{本次粗读说明}\par']
     if selection.get('target'):
-        body.append(escape(f"计划最多 {selection['target']} 篇，实际推荐 {len(papers)} 篇。") + r'\par')
+        body.append(escape(f"优先推荐上限 {selection['target']} 篇，实际推荐 {len(recommended_ids)} 篇；完整粗读保留 {len(papers)} 篇。") + r'\par')
+    if isinstance(report.get('reviewed_items'), list):
+        body.append(r'{\small 日期、推荐数量与来源比例用于选择优先推荐；本 PDF 保留完整粗读条目。}\par')
     visible_reasons = selection.get('reasons', [])[:4]
     for reason in visible_reasons:
         body.append(r'{\small ' + escape(reason) + r'}\par')
     incomplete = sum(c.get('status') not in ('success', 'empty', 'disabled') for c in report.get('coverage', []))
     if incomplete and not any('未检索完整' in str(reason) for reason in visible_reasons):
         body.append(escape(f'{incomplete} 项来源/查询未检索完整，不能据此判断全网论文数量。') + r'\par')
-    body += [r'{\small 本汇报根据已收集的来源摘要整理；未知信息保留为未公开或待核验。}', r'\clearpage',
-             r'{\LARGE\bfseries 目录}\par\bigskip', r'\begin{BriefFit}{contents}', r'\fontsize{10}{13}\selectfont']
-    if papers:
-        columns = 1 if len(papers) <= 18 else 2 if len(papers) <= 60 else 3
-        per_column = math.ceil(len(papers)/columns)
-        width = (1-(columns-1)*.035)/columns
-        title_limit = 74 if columns == 1 else 38 if columns == 2 else 22
-        for column in range(columns):
-            if column:
-                body.append(r'\hfill')
-            body.append(r'\begin{minipage}[t]{' + f'{width:.3f}' + r'\textwidth}\vspace{0pt}')
-            for index in range(column*per_column, min((column+1)*per_column, len(papers))):
-                title = _title(papers[index])
-                short = _contents_title(title, title_limit)
-                body += [r'\noindent\parbox[t]{\dimexpr\linewidth-24pt\relax}{\raggedright\strut\hyperref[brief:' + str(index+1) + ']{' + escape(f'{index+1:02d}  {short}') + r'}\strut}\hfill\makebox[20pt][r]{\pageref{brief:' + str(index+1) + r'}}\par\smallskip']
-            body.append(r'\end{minipage}')
-    else:
-        body.append('本次没有符合筛选与来源比例要求的推荐论文。')
-    body += [r'\end{BriefFit}']
+    body += [r'{\small 本汇报根据已收集的来源摘要整理；未知信息保留为未公开或待核验。}', r'\clearpage']
+    # Keep the contents readable even when the reviewed set exceeds the shortlist.
+    # Paper links retain their global indices across contents pages.
+    contents_pages = max(1, math.ceil(len(papers) / 60))
+    for page in range(contents_pages):
+        start, stop = page * 60, min((page + 1) * 60, len(papers))
+        page_papers = papers[start:stop]
+        heading = '目录' if contents_pages == 1 else f'目录 {page + 1}/{contents_pages}'
+        body += [r'{\LARGE\bfseries ' + heading + r'}\par\bigskip', r'\begin{BriefFit}{contents}', r'\fontsize{10}{13}\selectfont']
+        if page_papers:
+            columns = 1 if len(page_papers) <= 18 else 2
+            per_column = math.ceil(len(page_papers) / columns)
+            width = (1 - (columns - 1) * .035) / columns
+            title_limit = 74 if columns == 1 else 38
+            for column in range(columns):
+                if column:
+                    body.append(r'\hfill')
+                body.append(r'\begin{minipage}[t]{' + f'{width:.3f}' + r'\textwidth}\vspace{0pt}')
+                for local in range(column * per_column, min((column + 1) * per_column, len(page_papers))):
+                    index = start + local
+                    short = _contents_title(_title(papers[index]), title_limit)
+                    body += [r'\noindent\parbox[t]{\dimexpr\linewidth-24pt\relax}{\raggedright\strut\hyperref[brief:' + str(index + 1) + ']{' + escape(f'{index + 1:02d}  {short}') + r'}\strut}\hfill\makebox[20pt][r]{\pageref{brief:' + str(index + 1) + r'}}\par\smallskip']
+                body.append(r'\end{minipage}')
+        else:
+            body.append('本次没有完成粗读的论文。')
+        body.append(r'\end{BriefFit}')
+        if page + 1 < contents_pages:
+            body.append(r'\clearpage')
     for index, paper in enumerate(papers, 1):
         body += [r'\clearpage', r'\phantomsection\label{brief:' + str(index) + '}', r'\begin{BriefFit}{paper-' + str(index) + '}',
-                 r'\fontsize{10.5}{14.5}\selectfont', r'{\small\color{briefaccent}' + escape(f'{index:02d} / {len(papers):02d} · 论文粗读') + r'}\par',
+                 r'\fontsize{10.5}{14.5}\selectfont', r'{\small\color{briefaccent}' + escape(f'{index:02d} / {len(papers):02d} · 论文粗读 · {_review_label(paper, paper["id"] in recommended_ids)}') + r'}\par',
                  r'{\Large\bfseries ' + escape(_title(paper)) + r'}\par']
         if paper.get('title_zh') and paper.get('title') != paper.get('title_zh'):
             body.append(r'{\small ' + escape(paper.get('title', '')) + r'}\par')

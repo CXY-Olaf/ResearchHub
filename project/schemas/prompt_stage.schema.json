@@ -11,7 +11,7 @@
   "$defs": {
     "screen": {
       "type": "object", "additionalProperties": false,
-      "required": ["paper_id", "score", "reason", "quote"],
+      "required": ["paper_id", "score", "reason", "overview", "quote"],
       "properties": {
         "paper_id": {"type": "string", "minLength": 1, "maxLength": 200},
         "score": {"type": "number", "minimum": 0, "maximum": 100},

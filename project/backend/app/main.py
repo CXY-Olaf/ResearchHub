@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Literal
@@ -18,7 +19,7 @@ from .prompt_api import router as prompt_router
 from .management_api import router as management_router
 from .db import ACTIVE, Store, decode
 from .preferences import BUDGET_RANGES, daily_preferences
-from .paper_query import filter_options, query_papers
+from .paper_query import LIBRARY_VISIBLE_SQL, filter_options, query_papers
 from .research_plan import effective_config
 from .research_plan_api import router as research_plan_router
 from .documents.api import router as documents_router
@@ -221,7 +222,7 @@ def status(request: Request):
     with s.connect() as db:
         active = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").fetchone()
         latest = db.execute('SELECT payload FROM reports ORDER BY report_date DESC,created_at DESC,rowid DESC LIMIT 1').fetchone()
-        counts = {'papers': db.execute('SELECT COUNT(*) FROM papers WHERE id NOT IN (SELECT paper_id FROM paper_trash)').fetchone()[0], 'reports': db.execute('SELECT COUNT(DISTINCT report_date) FROM reports').fetchone()[0]}
+        counts = {'papers': db.execute('SELECT COUNT(*) FROM papers p WHERE p.id NOT IN (SELECT paper_id FROM paper_trash) AND ' + LIBRARY_VISIBLE_SQL).fetchone()[0], 'reports': db.execute('SELECT COUNT(DISTINCT report_date) FROM reports').fetchone()[0]}
     return {'today': today(), 'timezone': 'Asia/Shanghai', 'active_job': s.job(active['id']) if active else None,
             'latest_report': decode(latest['payload']) if latest else None, 'model': analysis.status(), 'counts': counts}
 
@@ -287,7 +288,17 @@ def retry(request: Request, jid: str):
                           if key in ('window_start', 'window_end', 'preferences', 'prompt_bindings', 'execution_config', 'research_plan', 'research_plan_revision')}
         if job['kind'] == 'reading' and checkpoint.get('reading', {}).get('status') != 'completed':
             checkpoint.pop('reading', None)
-        db.execute("UPDATE jobs SET status='queued',cancel_requested=0,owner=NULL,lease_until=NULL,error=NULL,finished_at=NULL,checkpoint=?,updated_at=? WHERE id=?", (dumps(checkpoint), now(), jid))
+        if job['kind'] == 'historical' and db.execute('SELECT 1 FROM reports WHERE job_id=?', (jid,)).fetchone():
+            # A committed coarse report cannot be overwritten by a continuation.
+            previous_id = jid
+            jid = 'job_' + uuid.uuid4().hex
+            request_data = {**job['request'], 'idempotency_key': 'history-continue-' + jid, 'refresh': True}
+            checkpoint['continued_from'] = previous_id
+            stamp = now()
+            db.execute('INSERT INTO jobs(id,report_date,kind,status,idempotency_key,request,checkpoint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                       (jid, job['report_date'], 'historical', 'queued', request_data['idempotency_key'], dumps(request_data), dumps(checkpoint), stamp, stamp))
+        else:
+            db.execute("UPDATE jobs SET status='queued',cancel_requested=0,owner=NULL,lease_until=NULL,error=NULL,finished_at=NULL,checkpoint=?,updated_at=? WHERE id=?", (dumps(checkpoint), now(), jid))
     s.emit(jid, '来源全部失败且没有资料，重新检索；保留研究方案和模板版本' if empty_failed_collection else '从已完成阶段继续')
     return s.job(jid)
 
@@ -303,10 +314,20 @@ def reports(request: Request):
     for row in rows:
         report = decode(row['payload'])
         item = {k: v for k, v in report.items() if k not in ('items', 'readings', 'markdown', 'coverage', 'manifest',
-                                                           'prompt_bindings', 'prompt_runs', 'ai_summary')}
+                                                           'prompt_bindings', 'prompt_runs', 'ai_summary', 'reviewed_items', 'research_plan')}
         item['recommendation_count'] = len(report.get('items') or [])
+        item['reviewed_count'] = report.get('reviewed_count', len(report.get('items') or []))
         result.append(item)
     return {'items': result}
+
+
+@app.post('/api/reports/{report_date}/reconcile-library')
+def reconcile_report_library(request: Request, report_date: str):
+    validate_date(report_date)
+    if report_date != today():
+        raise HTTPException(409, '历史修订保持固定；请在今日汇报补齐当前论文库粗读。')
+    from .review_repair import reconcile_library
+    return reconcile_library(store(request), report_date)
 
 
 

@@ -147,6 +147,40 @@ def test_fabricated_document_citation_is_rejected():
         service.validate_result(value, s, 'explanation')
 
 
+def test_worker_recovery_does_not_repeat_an_uncertain_billed_document_chunk(documents, monkeypatch):
+    store, client = documents
+    paper, _ = store.upsert_paper({'title': 'Synthetic interrupted document', 'arxiv_id': '2611.54321'})
+    seed_reading(store, paper)
+    monkeypatch.setattr(service, 'engine_status', lambda: {'available': True})
+    monkeypatch.setattr(model_config, 'snapshot', lambda *_: model_config.Snapshot(mode='openai_compatible', base_url='http://localhost/v1', model='synthetic-model'))
+    monkeypatch.setattr(analysis, '_extract', lambda *_: {'units': [source()], 'gaps': []})
+    calls = []
+    def model(prompt, *_):
+        calls.append(prompt)
+        return result(json.loads(prompt.split('\n输入资料:\n')[1])['source']), {}
+    monkeypatch.setattr(analysis, '_call_api', model)
+    original_atomic = service.atomic_json
+    def crash_before_result_cache(path, value):
+        if path.parent.name == 'chunks':
+            raise SystemExit('synthetic hard exit after provider response')
+        return original_atomic(path, value)
+    monkeypatch.setattr(service, 'atomic_json', crash_before_result_cache)
+    response = client.post(f'/api/papers/{paper["id"]}/documents', json={'kind': 'explanation', 'idempotency_key': 'uncertain-document-request'})
+    assert response.status_code == 202
+    claimed = store.claim('initial-worker')
+    with pytest.raises(SystemExit):
+        service.run_document_job(store, claimed, 'initial-worker')
+    assert len(calls) == 1
+    with store.connect(True) as db:
+        db.execute('UPDATE jobs SET lease_until=0 WHERE id=?', (claimed['id'],))
+    monkeypatch.setattr(service, 'atomic_json', original_atomic)
+    recovered = store.claim('recovered-worker')
+    service.run_document_job(store, recovered, 'recovered-worker')
+    assert len(calls) == 1
+    assert store.job(claimed['id'])['status'] == 'partial'
+    assert '避免自动重复消费' in store.job(claimed['id'])['error']
+
+
 def test_tex_escaping_bilingual_and_slide_outline(tmp_path):
     s = source()
     value = result(s)

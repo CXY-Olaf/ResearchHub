@@ -35,7 +35,7 @@ def test_coarse_overview_uses_existing_screen_call_and_rejects_fulltext_claim(tm
 
 def answer(feature="screen", pid="paper_fixture", **extra):
     if feature == "screen":
-        item = {"paper_id": pid, "score": 82, "reason": "与持续视频记忆相关", "quote": QUOTE}
+        item = {"paper_id": pid, "score": 82, "reason": "与持续视频记忆相关", "overview": "研究流式视频理解，采用分层记忆组织历史信息。", "quote": QUOTE}
     elif feature == "classify":
         item = {"paper_id": pid, "tags": {"domain": ["video_streaming"], "task": ["continuous_perception"], "method": ["hierarchical_summary"]}, "reason": "摘要级候选分类", "quote": QUOTE}
     else:
@@ -158,6 +158,16 @@ def test_classification_cannot_create_a_new_tag(local_provider, tmp_path):
     local_provider["answer"] = answer("classify", tags={"domain": ["invented-domain"], "task": [], "method": []})
     result = pa.run_stage("classify", template("classify"), [paper()], tmp_path, 1)
     assert result["status"] == "failed" and result["model_calls_actual"] == 1
+
+
+def test_missing_chinese_introduction_is_not_a_completed_review(local_provider, tmp_path):
+    value = answer()
+    del value['items'][0]['overview']
+    local_provider['answer'] = value
+    result = pa.run_stage('screen', template(), [paper()], tmp_path, 1)
+    assert result['status'] == 'failed' and result['items'] == []
+    assert '缺少必填字段' in result['reason']
+    assert FAKE_KEY not in result['reason']
 
 
 def test_classify_prompt_exposes_search_scope_and_explicit_tag_format(local_provider, tmp_path):

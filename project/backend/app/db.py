@@ -84,6 +84,8 @@ class Store:
 
         with self.connect() as db:
             apply_migrations(db, ROOT / 'backend' / 'migrations')
+        from .coarse_reading import reconcile_legacy_candidates
+        reconcile_legacy_candidates(self)
 
     def preserve_sources(self, value):
         """Move references out of disposable cache while retaining a single shared raw blob."""
@@ -234,7 +236,11 @@ class Store:
             db.execute('UPDATE jobs SET status=?,error=?,counts=?,finished_at=?,updated_at=?,lease_until=NULL WHERE id=?', (status, error, dumps(counts or {}), now(), now(), jid))
         self.emit(jid, status, {'error': error, 'counts': counts or {}})
 
-    def upsert_paper(self, paper: dict, job_id=None):
+    def upsert_paper(self, paper: dict, job_id=None, *, candidate=False):
+        # Collection may persist an unreviewed candidate for crash recovery,
+        # without making it part of the formal library. Only admit_papers can
+        # promote that state; later metadata/model refreshes cannot bypass it.
+        as_candidate = candidate is True
         paper = self.preserve_sources(paper)
         keys = identities(paper)
         with self.connect(True) as db:
@@ -282,6 +288,11 @@ class Store:
             if strength.get(previous.get('venue_status', 'unknown'), 0) > strength.get(paper.get('venue_status', 'unknown'), 0):
                 paper = {**paper, **{k: previous[k] for k in ('venue_status', 'venue', 'track', 'venue_evidence') if k in previous}}
             paper = {**previous, **{k: v for k, v in paper.items() if v is not None and v != ''}}
+            paper['library_state'] = previous.get('library_state', 'reviewed') if old else ('candidate' if as_candidate else 'reviewed')
+            if previous.get('coarse_review'):
+                paper['coarse_review'] = previous['coarse_review']
+            else:
+                paper.pop('coarse_review', None)
             paper['source_ids'] = {**previous.get('source_ids', {}), **paper.get('source_ids', {})}
             paper['sources'] = sorted(set(previous.get('sources', []) + [paper.get('source', 'unknown')]))
             paper.update(id=pid, first_seen_at=old['first_seen_at'] if old else timestamp, retrieved_at=timestamp)
@@ -331,6 +342,41 @@ class Store:
             db.execute('DELETE FROM papers_fts WHERE paper_id=?', (pid,))
             db.execute('INSERT INTO papers_fts VALUES(?,?,?)', (pid, paper.get('title', ''), paper.get('abstract', '')))
             return self.paper(pid, db=db), event_type
+
+    def admit_papers(self, pids, job_id, owner=None, *, db=None):
+        """Atomically admit one reviewed batch without rewriting content versions.
+
+        Return only the workflow metadata needed by the caller's immutable job
+        snapshots. No per-paper reads, annotations or review text are loaded.
+        A missing/trashed paper or lost worker ownership changes nothing. Supply
+        the caller's write connection to commit admission with its report snapshot.
+        """
+        if not isinstance(pids, (list, tuple)) or len(pids) > 10000 or any(not isinstance(pid, str) or not pid for pid in pids):
+            raise ValueError('粗读入库需要不超过10000个有效论文标识。')
+        pids = list(dict.fromkeys(pids))
+        if not pids:
+            return {}
+        encoded = dumps(pids)
+        if db is None:
+            with self.connect(True) as connection:
+                return self.admit_papers(pids, job_id, owner=owner, db=connection)
+        job = db.execute('SELECT report_date,status,owner,cancel_requested FROM jobs WHERE id=?', (job_id,)).fetchone()
+        if not job:
+            raise KeyError(job_id)
+        if owner is not None and (job['status'] != 'running' or job['owner'] != owner or job['cancel_requested']):
+            raise RuntimeError('粗读入库前任务已取消或所有权已变更。')
+        rows = db.execute("SELECT p.id,t.paper_id AS trashed,EXISTS(SELECT 1 FROM reports r,json_each(r.payload,'$.reviewed_items') v "
+                          "WHERE r.job_id=? AND json_extract(v.value,'$.id')=p.id) AS reported "
+                          "FROM papers p LEFT JOIN paper_trash t ON t.paper_id=p.id WHERE p.id IN (SELECT value FROM json_each(?))", (job_id, encoded)).fetchall()
+        if len(rows) != len(pids):
+            raise KeyError('部分待入库论文已不存在。')
+        if any(row['trashed'] is not None for row in rows):
+            raise ValueError('回收站论文不能自动重新入库。')
+        if any(not row['reported'] for row in rows):
+            raise ValueError('论文必须出现在本任务已保存的完整粗读汇报中，才能正式入库。')
+        review = {'job_id': job_id, 'report_date': job['report_date'], 'mode': 'abstract_review'}
+        db.execute("UPDATE papers SET payload=json_set(payload,'$.library_state','reviewed','$.coarse_review',json(?)) WHERE id IN (SELECT value FROM json_each(?))", (dumps(review), encoded))
+        return {pid: {'library_state': 'reviewed', 'coarse_review': dict(review)} for pid in pids}
 
     def paper(self, pid, db=None, detail=True):
         if db is None:

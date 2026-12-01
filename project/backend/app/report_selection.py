@@ -6,6 +6,28 @@ OFFICIAL_EVIDENCE = {'official_proceedings', 'official_acceptance'}
 POLICY_VERSION = 'source-balance-1'
 
 
+def review_items(papers, preferences, bindings=None):
+    """Full coarse record; recommendation dates, quotas and UI limits do not apply.
+
+    Unadmitted search candidates must pass the relevance gate. Existing library
+    works keep their review record even if a later score is lower.
+    """
+    minimum = preferences.get('min_relevance', 25)
+    from .coarse_reading import needs_review
+    result = {}
+    for paper in papers:
+        if paper.get('in_trash') or paper.get('event_type') == 'merge_pending':
+            continue
+        if paper.get('annotation', {}).get('reading_status') == 'irrelevant':
+            continue
+        if bindings is not None and needs_review(paper, bindings):
+            continue
+        if paper.get('library_state') == 'candidate' and paper.get('relevance', {}).get('score', 0) < minimum:
+            continue
+        result[paper['id']] = paper
+    return sorted(result.values(), key=lambda p: p.get('relevance', {}).get('score', 0), reverse=True)
+
+
 def limited_source(paper):
     # A paper verified in official proceedings remains one paper when its PDF
     # or code also lives on arXiv/GitHub. A venue name alone is not that proof.

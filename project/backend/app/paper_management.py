@@ -27,12 +27,14 @@ def _retained(db, encoded):
       SELECT json_extract(item.value,'$.id') AS paper_id
         FROM reports r,json_each(r.payload,'$.items') item
         WHERE json_extract(item.value,'$.id') IN (SELECT value FROM json_each(?))
+      UNION SELECT json_extract(item.value,'$.id') FROM reports r,json_each(r.payload,'$.reviewed_items') item
+        WHERE json_extract(item.value,'$.id') IN (SELECT value FROM json_each(?))
       UNION SELECT json_extract(item.value,'$.paper_id') FROM reports r,json_each(r.payload,'$.readings') item
         WHERE json_extract(item.value,'$.paper_id') IN (SELECT value FROM json_each(?))
       UNION SELECT paper_id FROM document_artifacts WHERE paper_id IN (SELECT value FROM json_each(?))
       UNION SELECT paper_id FROM document_tasks WHERE paper_id IN (SELECT value FROM json_each(?))
     """
-    return {row['paper_id'] for row in db.execute(sql, (encoded,) * 4)}
+    return {row['paper_id'] for row in db.execute(sql, (encoded,) * 5)}
 
 
 def manage_papers(store, ids, action, confirmed=False):

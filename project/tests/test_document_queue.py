@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,7 +34,8 @@ def mock_worker(monkeypatch):
     monkeypatch.setattr(service, 'compile_pdf', lambda folder, *_args, **_kw: (folder / 'document.pdf').write_bytes(b'%PDF-1.4\nsynthetic pipeline fixture'))
 
 
-def test_waiting_docs_do_not_interrupt_active_job_and_all_formats_are_downloadable(hub, monkeypatch):
+@pytest.mark.parametrize('platform', ['nt', 'posix'])
+def test_waiting_docs_do_not_interrupt_active_job_and_all_formats_are_downloadable(hub, monkeypatch, platform):
     store, client = hub
     p = paper(store)
     active = job(store, 'running', today())
@@ -58,7 +60,7 @@ def test_waiting_docs_do_not_interrupt_active_job_and_all_formats_are_downloadab
     assert len(all_docs) == 3
     assert {i['kind'] for i in all_docs} == set(queue.KINDS)
     opened = []
-    monkeypatch.setattr(file_locations.os, 'startfile', opened.append, raising=False)
+    monkeypatch.setattr(file_locations, 'os', SimpleNamespace(name=platform, startfile=opened.append))
     for item in all_docs:
         assert item['job_status'] == 'completed' and item['paper_title'] == p['title']
         for format in ('pdf', 'tex', 'source', 'manifest'):
@@ -67,9 +69,14 @@ def test_waiting_docs_do_not_interrupt_active_job_and_all_formats_are_downloadab
         location = client.get('/api/documents/' + item['id'] + '/location')
         assert location.status_code == 200
         response = client.post('/api/documents/' + item['id'] + '/open-folder', json={})
-        assert response.status_code == 200, response.text
-        assert opened[-1] == location.json()['path']
-        assert store.root.resolve() in __import__('pathlib').Path(opened[-1]).parents
+        if platform == 'nt':
+            assert response.status_code == 200, response.text
+            assert opened[-1] == location.json()['path']
+            assert store.root.resolve() in __import__('pathlib').Path(opened[-1]).parents
+        else:
+            assert response.status_code == 409
+            assert location.json()['path'] in response.json()['detail']
+            assert not opened
     assert client.post('/api/documents/' + all_docs[0]['id'] + '/open-folder', data={'path': 'C:/Windows'}).status_code == 422
 
 
@@ -99,7 +106,8 @@ def test_queue_freezes_paper_and_template_and_cancels_waiting(hub, monkeypatch):
     assert client.post('/api/document-queue/' + qid + '/cancel').status_code == 409
 
 
-def test_report_bulk_generation_and_report_folder(hub, monkeypatch):
+@pytest.mark.parametrize('platform', ['nt', 'posix'])
+def test_report_bulk_generation_and_report_folder(hub, monkeypatch, platform):
     store, client = hub
     p = paper(store)
     jid = job(store, day=today(), kind='daily')
@@ -111,10 +119,15 @@ def test_report_bulk_generation_and_report_folder(hub, monkeypatch):
     assert response.status_code == 409
     assert client.post('/api/reports/' + today() + '/documents', json={'paper_ids': ['missing']}).status_code == 409
     opened = []
-    monkeypatch.setattr(file_locations.os, 'startfile', opened.append, raising=False)
+    monkeypatch.setattr(file_locations, 'os', SimpleNamespace(name=platform, startfile=opened.append))
     response = client.post('/api/reports/' + today() + '/open-folder', params={'revision': report['revision_id']}, json={})
-    assert response.status_code == 200, response.text
-    assert opened[-1].endswith(report['revision_id'])
+    if platform == 'nt':
+        assert response.status_code == 200, response.text
+        assert opened[-1].endswith(report['revision_id'])
+    else:
+        assert response.status_code == 409
+        assert report['revision_id'] in response.json()['detail']
+        assert not opened
     assert client.post('/api/reports/' + today() + '/open-folder', params={'revision': '../escape'}, json={}).status_code == 404
     assert client.patch('/api/settings', json={'preferences': {'auto_document_outputs': False}}).json()['preferences']['auto_document_outputs'] is False
     assert client.patch('/api/settings', json={'preferences': {'auto_document_outputs': 'false'}}).status_code == 422

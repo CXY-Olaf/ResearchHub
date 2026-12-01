@@ -21,6 +21,40 @@ def _array(path, document='p.payload'):
             f"WHEN 'text' THEN json_array(json_extract({document},'{path}')) ELSE '[]' END")
 
 
+def _effective_tags(axis):
+    """Manual tags override automatic coarse tags for one controlled axis."""
+    return (f"CASE WHEN json_type(a.payload,'$.manual_tags.{axis}') IS NOT NULL "
+            f"THEN COALESCE(json_extract(a.payload,'$.manual_tags.{axis}'),'[]') "
+            f"ELSE COALESCE(json_extract(p.payload,'$.tags.{axis}'),'[]') END")
+
+
+def _parsed_tags(value):
+    try:
+        tags = json.loads(value) if value else []
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(tags, list):
+        return set()
+    return {str(tag) for tag in tags if isinstance(tag, str) and tag}
+
+
+def _root_map(taxonomy):
+    """Map every tag to its top-level group; method tags can be nested."""
+    result = {}
+    for axis in ('domain', 'task', 'method'):
+        items = {tag['id']: tag for tag in (taxonomy or {}).get(axis, [])
+                 if isinstance(tag, dict) and tag.get('id')}
+        for tag_id in items:
+            current, seen = tag_id, set()
+            while (current in items and current not in seen
+                   and isinstance(items[current].get('parent'), str)
+                   and items[current]['parent'] in items):
+                seen.add(current)
+                current = items[current]['parent']
+            result[(axis, tag_id)] = current
+    return result
+
+
 def _reading_level():
     # JSON only extracts the level, never materializes full review text in Python.
     # IS (rather than =) also preserves None-version equality in Store.paper.

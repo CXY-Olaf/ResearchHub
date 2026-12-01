@@ -19,7 +19,7 @@ def test_quit_closes_only_recorded_window_even_after_parent_restart(tmp_path,mon
     sent=[]
     class Post:
         def __call__(self,*args):sent.append(args);return 1
-    monkeypatch.setattr(window.ctypes,'WinDLL',lambda *_a,**_k:SimpleNamespace(PostMessageW=Post()))
+    monkeypatch.setattr(window.ctypes,'WinDLL',lambda *_a,**_k:SimpleNamespace(PostMessageW=Post()),raising=False)
     assert window.close_window(tmp_path)
     assert sent==[(100,0x0010,0,0)]
     # A recycled pid or handle must never close a different browser window.

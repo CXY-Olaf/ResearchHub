@@ -5,6 +5,7 @@ import argparse
 import json
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 
 from backend.app.settings import DATA, ROOT, APP_HOME, now
@@ -18,6 +19,11 @@ def inside_workspace(value: str) -> Path:
 
 
 def main():
+    # Windows pipes may default to an ANSI encoding that cannot represent the
+    # CLI's Chinese messages or a user's folder names. Emit portable UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['backup', 'restore'])
     parser.add_argument('path', help='备份目录（必须在项目目录中）')

@@ -17,6 +17,7 @@ import './briefing.css'
 import './coarse-review.css'
 import './settings.css'
 import './ui-system.css'
+import './task-workspace.css'
 import { initializeTheme } from './theme-preferences'
 
 initializeTheme()

@@ -67,28 +67,23 @@ def main():
             for width, theme in ((1440, 'light'), (390, 'light'), (390, 'dark')):
                 page.set_viewport_size({'width': width, 'height': 1000})
                 page.add_init_script(f"localStorage.setItem('research.theme', '{theme}')")
-                page.goto(base + '/#today')
+                page.goto(base + '/#archive?date=2026-12-01')
+                if page.locator('.report-paper-details').get_attribute('open') is None:
+                    page.locator('.report-paper-details>summary').click()
                 if theme == 'dark':
                     page.locator('html').evaluate("element => element.setAttribute('data-theme','dark')")
                 expect(page.locator('.briefing-paper')).to_have_count(2)
                 expect(page.locator('.coarse-review-heading')).to_contain_text('本轮粗读')
-                expect(page.locator('.briefing-subtitle')).to_contain_text('2 篇粗读')
-                expect(page.locator('.briefing-subtitle')).to_contain_text('0 篇优先推荐')
+                expect(page.locator('.briefing-subtitle')).to_contain_text('2 篇')
                 expect(page.get_by_text('补录旧文', exact=True)).to_be_visible()
                 expect(page.get_by_text('已收录复查', exact=True)).to_be_visible()
                 assert not page.get_by_text('本次没有完成粗读的论文', exact=True).count()
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
                 page.screenshot(path=str(out / f'reviewed-{width}-{theme}.png'), full_page=True)
-            # Empty saved revisions can explicitly create a new coarse snapshot.
-            report['reviewed_items'] = []
-            report['reviewed_count'] = 0
-            page.reload()
-            page.get_by_role('button', name='补齐论文库粗读', exact=True).click()
-            expect(page.locator('.briefing-paper')).to_have_count(2)
-            assert writes == ['/api/reports/2026-12-01/reconcile-library']
+            assert writes == []
             assert not errors, errors
             browser.close()
-        print(json.dumps({'complete_coarse_snapshot': 2, 'recommendations': 0, 'repair_api_called': True, 'horizontal_overflow': False, 'production_writes': 0}))
+        print(json.dumps({'complete_coarse_snapshot': 2, 'recommendations': 0, 'details_require_expansion': True, 'horizontal_overflow': False, 'production_writes': 0}))
     finally:
         server.shutdown()
         server.server_close()

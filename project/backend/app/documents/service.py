@@ -55,8 +55,8 @@ def downloads(item):
 
 def list_documents(store, paper_id):
     with store.connect() as db:
-        items = [decode(r['payload']) for r in db.execute('SELECT payload FROM document_artifacts WHERE paper_id=? ORDER BY created_at DESC', (paper_id,)).fetchall()]
-        tasks = [decode(r['payload']) for r in db.execute('SELECT payload FROM document_tasks WHERE paper_id=? ORDER BY updated_at DESC', (paper_id,)).fetchall()]
+        items = [decode(r['payload']) for r in db.execute("SELECT payload FROM document_artifacts WHERE paper_id=? AND NOT EXISTS(SELECT 1 FROM document_library m WHERE m.id='deep_'||document_artifacts.id AND m.deleted_at IS NOT NULL) ORDER BY created_at DESC", (paper_id,)).fetchall()]
+        tasks = [decode(r['payload']) for r in db.execute("SELECT payload FROM document_tasks WHERE paper_id=? AND NOT EXISTS(SELECT 1 FROM document_library m WHERE m.id='deep_'||json_extract(document_tasks.payload,'$.id') AND m.deleted_at IS NOT NULL) ORDER BY updated_at DESC", (paper_id,)).fetchall()]
     artifact_ids = {i['id'] for i in items}
     items += [t for t in tasks if t['id'] not in artifact_ids and t.get('status') != 'completed']
     return {'items': [downloads(item) for item in items]}

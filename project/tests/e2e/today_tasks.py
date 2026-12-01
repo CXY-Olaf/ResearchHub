@@ -30,6 +30,7 @@ def main():
         elif path=='/api/taxonomy':value={'domain':[],'task':[],'method':[]}
         elif path=='/api/task-history':value={'items':tasks,'total':len(tasks),'today':day}
         elif path=='/api/briefing-files':value={'items':tasks,'total':len(tasks)}
+        elif path=='/api/document-library':value={'items':[{'id':'coarse_'+task['report_revision'],'kind':'coarse','title':task['title'],'notes':'','revision':0,'extension':'.pdf','created_at':task['created_at']} for task in tasks],'total':len(tasks)}
         elif path=='/api/documents':value={'items':[],'readings':[]}
         elif path=='/api/papers':value={'items':[],'total':0,'page':1,'page_size':20}
         elif path=='/api/paper-filters':value={'tags':{'domain':[],'task':[],'method':[]},'groups':{'domain':[],'task':[],'method':[]},'total':0}
@@ -50,7 +51,8 @@ def main():
             for width in (1440,390):
                 page.set_viewport_size({'width':width,'height':1000});page.goto(base+'/#today')
                 expect(page.get_by_role('heading',name='新增任务',exact=True)).to_be_visible()
-                assert page.get_by_role('navigation',name='主导航').get_by_role('link').all_text_contents()==['新增任务','任务进度','历史','论文库','文档下载','API 接口','设置']
+                assert page.get_by_role('navigation',name='主导航').get_by_role('link').all_text_contents()==['新增任务','任务进度','历史任务','论文库','文档库','API 接口','设置']
+                assert not page.locator('.workspace-actions').get_by_role('link',name='历史',exact=True).count()
                 expect(page.locator('.today-task-row')).to_have_count(3)
                 expect(page.get_by_text('历史回查 · 90 天',exact=True)).to_be_visible()
                 expect(page.get_by_text('历史回查 · 30 天',exact=True)).to_be_visible()
@@ -66,13 +68,13 @@ def main():
             with page.expect_download():
                 page.locator('.today-task-row').nth(1).get_by_role('button',name='下载 PDF').click()
             assert any(path=='/api/history-reports/job_history1/export' for path,_ in seen)
-            page.locator('.workspace-actions').get_by_role('link',name='历史',exact=True).click()
+            page.get_by_role('navigation',name='主导航').get_by_role('link',name='历史任务',exact=True).click()
             expect(page).to_have_url(base+'/#archive');expect(page.locator('.briefing-archive-row')).to_have_count(1)
             assert not page.locator('.daily-briefing').count()
             page.locator('.briefing-archive-row').click()
             expect(page).to_have_url(base+'/#archive?date='+day)
             expect(page.get_by_text('不应直接展示的论文正文',exact=True)).not_to_be_visible()
-            page.get_by_role('navigation',name='主导航').get_by_role('link',name='历史',exact=True).click()
+            page.get_by_role('navigation',name='主导航').get_by_role('link',name='历史任务',exact=True).click()
             expect(page).to_have_url(base+'/#archive');expect(page.locator('.briefing-archive-row')).to_have_count(1)
             page.goto(base+'/#tasks')
             expect(page.locator('.task-history-table tbody tr')).to_have_count(3)
@@ -86,10 +88,10 @@ def main():
             expect(page.get_by_role('heading',name='论文库',exact=True)).to_be_visible()
             assert not page.locator('main').get_by_role('tab',name='任务与来源',exact=True).count()
             page.goto(base+'/#documents')
-            expect(page.get_by_role('heading',name='文档下载',exact=True)).to_be_visible()
-            expect(page.locator('.coarse-downloads').get_by_role('button',name='下载 PDF')).to_have_count(3)
+            expect(page.get_by_role('heading',name='文档库',exact=True)).to_be_visible()
+            expect(page.locator('.document-library').get_by_role('button',name='下载',exact=True)).to_have_count(3)
             assert not page.get_by_text('还没有选择精读论文',exact=True).count()
-            page.get_by_role('link',name='精读文件',exact=True).click()
+            page.get_by_role('link',name='精读生成',exact=True).click()
             expect(page.get_by_text('暂无精读文件',exact=True)).to_be_visible()
             assert not errors,errors
             browser.close()

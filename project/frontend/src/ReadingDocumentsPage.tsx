@@ -7,7 +7,7 @@ import DocumentResults from './DocumentResults'
 import ReadingSelection from './ReadingSelection'
 import HelpHint from './HelpHint'
 import EmptyState from './EmptyState'
-import CoarseDownloads from './CoarseDownloads'
+import DocumentLibrary from './DocumentLibrary'
 
 const kinds = [['explanation', '中文解读'], ['translation', '论文译文'], ['slides', '汇报演示稿']]
 const active = (status?: string) => ['queued', 'running'].includes(status || '')
@@ -94,5 +94,5 @@ export default function ReadingDocumentsPage() {
   const selected = () => { const query = new URLSearchParams(parseRoute().query); return query.get('tab') === 'deep' || query.has('paper') ? 'deep' : 'coarse' }
   const [tab, setTab] = useState(selected)
   useEffect(() => { const change = () => setTab(selected()); window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change) }, [])
-  return <section className="downloads-workspace"><header className="page-heading"><div className="documents-page-title"><h1>文档下载</h1><HelpHint label="文档下载">粗读 PDF 包括日报和每次独立回查的结果；精读文件包括解读、译文和汇报演示稿。清理任务日志不会删除已保存的文件，首次下载可能需要本机 LaTeX 排版。</HelpHint></div></header><nav className="library-tabs" aria-label="下载类型"><a href="#documents" aria-current={tab === 'coarse' ? 'page' : undefined}>粗读 PDF</a><a href="#documents?tab=deep" aria-current={tab === 'deep' ? 'page' : undefined}>精读文件</a></nav>{tab === 'coarse' ? <CoarseDownloads /> : <DeepReadingDocuments />}</section>
+  return <section className="downloads-workspace"><header className="page-heading"><div className="documents-page-title"><h1>文档库</h1><HelpHint label="文档库">管理粗读、精读和导入文件。可以新增、重命名、搜索、删除或恢复文档。首次下载粗读 PDF 时可能需要本机排版。</HelpHint></div></header><nav className="library-tabs" aria-label="文档库视图"><a href="#documents" aria-current={tab === 'coarse' ? 'page' : undefined}>全部文档</a><a href="#documents?tab=deep" aria-current={tab === 'deep' ? 'page' : undefined}>精读生成</a></nav>{tab === 'coarse' ? <DocumentLibrary /> : <DeepReadingDocuments />}</section>
 }

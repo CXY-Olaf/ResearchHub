@@ -25,7 +25,7 @@ import HistoryReportPage from './HistoryReportPage'
 import TaskFiles from './TaskFiles'
 
 const emptyTaxonomy: Taxonomy = { domain: [], task: [], method: [] }
-const nav = [{ id: 'today', name: '新增任务', icon: 'sun' }, { id: 'tasks', name: '任务进度', icon: 'activity' }, { id: 'archive', name: '历史', icon: 'archive' }, { id: 'papers', name: '论文库', icon: 'book' }, { id: 'documents', name: '文档下载', icon: 'file' }, { id: 'api', name: 'API 接口', icon: 'connection' }, { id: 'settings', name: '设置', icon: 'settings' }]
+const nav = [{ id: 'today', name: '新增任务', icon: 'sun' }, { id: 'tasks', name: '任务进度', icon: 'activity' }, { id: 'archive', name: '历史任务', icon: 'archive' }, { id: 'papers', name: '论文库', icon: 'book' }, { id: 'documents', name: '文档库', icon: 'file' }, { id: 'api', name: 'API 接口', icon: 'connection' }, { id: 'settings', name: '设置', icon: 'settings' }]
 const axes = ['domain', 'task', 'method'] as const
 const axisNames = { domain: '研究领域', task: '任务目标', method: '方法机制' }
 const readStates = ['unread', 'read', 'favorite', 'later', 'irrelevant']

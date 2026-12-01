@@ -27,6 +27,7 @@ from .desktop_control import router as desktop_router
 from .task_history import router as task_history_router
 from .reading_queue import router as reading_queue_router
 from .history_reports import router as history_reports_router
+from .document_library import router as document_library_router
 from .file_locations import OpenFolderRequest, output_folder
 from .schemas import AnnotationRequest, JobCreationResponse, JobRequest, JobResponse, ReadingRequest, SettingsRequest
 from .settings import DATA, ROOT, config, dumps, now, today
@@ -44,6 +45,7 @@ app = FastAPI(title='ResearchHub 研究工作台', version='1.0.0', lifespan=lif
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]', 'testserver'])
 app.include_router(prompt_router)
 app.include_router(history_reports_router)
+app.include_router(document_library_router)
 app.include_router(management_router)
 app.include_router(research_plan_router)
 app.include_router(documents_router)

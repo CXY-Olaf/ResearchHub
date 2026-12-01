@@ -117,6 +117,8 @@ migrations.apply_migrations读取schema_migrations，只执行未记录的编号
 
 ## 完整粗读与正式库准入
 
+文档库管理使用document_library覆盖表，不改写reports和document_artifacts中的研究快照。GET /api/document-library合并粗读、精读及导入文件，支持q/kind/trash分页；POST /upload以原始请求体上传最多50MB的PDF、PPT/PPTX、DOCX、TeX或ZIP。PATCH /{id}修改名称并校验expected_revision；DELETE默认移入回收站，permanent=true仅允许清理回收站里的文件副本；POST /{id}/restore恢复。配套download/open-folder均根据已知记录解析路径，不接受外部文件路径。任务记录清理与文档库相互独立。
+
 GET /api/briefing-files提供轻量、分页的粗读下载索引：每日保留最近有内容的汇报，每次历史回查单独列出；直接读取reports，不因任务日志移入回收站或永久清理而隐藏文件。文档下载默认粗读PDF标签，精读输出保留在精读文件标签。
 
 官方会议范围独立于arXiv/GitHub的日期窗口。conference_year_limit默认3（届数，含双年会），conference_scan_seconds默认60秒/来源；conference_detail_limit默认0表示不设篇数限制，不再硬截为3/15篇。HTML论文集以scope指纹+page_offset/detail_offset续查，标题弱匹配也可进入摘要获取；来源错误保留已取得资料并停在失败位置。OpenReview按已发现的年度录用组连续翻页，API v2来源身份与录用检查不降级。覆盖记录range_kind=conference_editions及edition_years，时长耗尽只标待续，不宣称穷尽。

@@ -1,5 +1,10 @@
 # ResearchHub · 研究工作台
 
+[![Windows](https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square)](#快速开始)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/downloads/windows/)
+[![Node.js 24](https://img.shields.io/badge/Node.js-24-417E38?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/en/download)
+[![CI](https://github.com/CXY-Olaf/ResearchHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CXY-Olaf/ResearchHub/actions/workflows/ci.yml)
+
 ResearchHub 是一个在电脑上运行的论文跟踪与阅读工具，适合需要持续关注研究进展的学生、研究者和研发人员。输入关注的主题与关键词后，可以收集相关论文、阅读每日摘要，再挑选值得深入研究的论文，生成中文解读、译文和汇报材料。
 
 使用流程：**设置研究方向 → 收集论文 → 浏览摘要 → 选择精读 → 下载文档**。

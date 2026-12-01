@@ -70,3 +70,18 @@ def test_new_backfill_does_not_inherit_another_tasks_pending_cursor_or_window(ar
     assert calls[0][0]==calls[1][0]=={}
     from datetime import datetime
     assert (datetime.fromisoformat(calls[1][2])-datetime.fromisoformat(calls[1][1])).days==90
+
+
+def test_download_catalog_keeps_coarse_files_when_task_logs_are_cleared(archive_app):
+    h=archive_app
+    h.run('2026-11-25',[candidate(1)])
+    task,report=backfill(h,1)
+    from backend.app.settings import now
+    with h.store.connect(True) as db:
+        db.execute('INSERT INTO task_history(job_id,revision,deleted_at,purged_at,updated_at) VALUES(?,1,?,?,?)',(task['id'],now(),now(),now()))
+    files=h.client.get('/api/briefing-files').json()
+    assert files['total']==2
+    assert {item['kind'] for item in files['items']}=={'daily','historical'}
+    assert any(item['report_revision']==report['revision_id'] for item in files['items'])
+    assert all('reviewed_items' not in item and 'markdown' not in item for item in files['items'])
+    assert h.client.get('/api/briefing-files',params={'q':'历史回查'}).json()['total']==1

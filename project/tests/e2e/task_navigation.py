@@ -46,10 +46,9 @@ def main():
             for width in (1440,390):
                 page.set_viewport_size({'width':width,'height':1000})
                 page.goto(base+'/#tasks?job='+jid)
-                expect(page.get_by_role('navigation',name='主导航').get_by_role('link',name='任务与来源')).to_be_visible()
+                expect(page.get_by_role('navigation',name='主导航').get_by_role('link',name='任务进度')).to_be_visible()
                 expect(page.locator('.task-history').get_by_text('历史回查 · 90 天',exact=True)).to_be_visible()
-                page.get_by_role('link',name='来源',exact=True).click()
-                expect(page.get_by_text('回查 2026、2025、2024 届',exact=True)).to_be_visible()
+                assert not page.get_by_role('link',name='来源',exact=True).count()
                 assert 'page_offset' not in page.locator('main').inner_text()
                 assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
                 page.screenshot(path=str(out/f'tasks-{width}.png'),full_page=True)

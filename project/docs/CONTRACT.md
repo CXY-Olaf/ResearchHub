@@ -117,6 +117,8 @@ migrations.apply_migrations读取schema_migrations，只执行未记录的编号
 
 ## 完整粗读与正式库准入
 
+GET /api/briefing-files提供轻量、分页的粗读下载索引：每日保留最近有内容的汇报，每次历史回查单独列出；直接读取reports，不因任务日志移入回收站或永久清理而隐藏文件。文档下载默认粗读PDF标签，精读输出保留在精读文件标签。
+
 官方会议范围独立于arXiv/GitHub的日期窗口。conference_year_limit默认3（届数，含双年会），conference_scan_seconds默认60秒/来源；conference_detail_limit默认0表示不设篇数限制，不再硬截为3/15篇。HTML论文集以scope指纹+page_offset/detail_offset续查，标题弱匹配也可进入摘要获取；来源错误保留已取得资料并停在失败位置。OpenReview按已发现的年度录用组连续翻页，API v2来源身份与录用检查不降级。覆盖记录range_kind=conference_editions及edition_years，时长耗尽只标待续，不宣称穷尽。
 
 GET /api/task-history增加history_days、report_revision、reviewed_count；GET /api/jobs/{id}增加coarse_report轻量链接。独立#tasks恢复主导航，旧#papers?tab=tasks兼容跳转并保留job参数。historical任务结果由GET /api/history-reports/{job_id}按任务读取，配套export/open-folder/DELETE仅作用于这次结果；#history/{job_id}独立呈现。历史结果不参与日报latest、日期归档列表、日报修订列表或按日删除；daily完成不再自动排回查。任务请求可单独提供history_days，参与幂等校验，同一天不同请求均可执行，仍共享单任务运行队列。

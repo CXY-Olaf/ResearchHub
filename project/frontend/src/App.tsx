@@ -20,15 +20,12 @@ import DocumentsPage from './ReadingDocumentsPage'
 import ReadingSelection from './ReadingSelection'
 import Library from './LibraryPage'
 import EmptyState from './EmptyState'
-import { sourceCoverageText } from './source-coverage'
 import { coarseReportHref } from './coarse-review'
 import HistoryReportPage from './HistoryReportPage'
-import NewHistoryTask from './NewHistoryTask'
 import TaskFiles from './TaskFiles'
-import HelpHint from './HelpHint'
 
 const emptyTaxonomy: Taxonomy = { domain: [], task: [], method: [] }
-const nav = [{ id: 'today', name: '今日任务', icon: 'sun' }, { id: 'archive', name: '历史归档', icon: 'archive' }, { id: 'papers', name: '论文库', icon: 'book' }, { id: 'documents', name: '文档与下载', icon: 'file' }, { id: 'tasks', name: '任务与来源', icon: 'activity' }, { id: 'api', name: 'API 接口', icon: 'connection' }, { id: 'settings', name: '设置', icon: 'settings' }]
+const nav = [{ id: 'today', name: '新增任务', icon: 'sun' }, { id: 'tasks', name: '任务进度', icon: 'activity' }, { id: 'archive', name: '历史', icon: 'archive' }, { id: 'papers', name: '论文库', icon: 'book' }, { id: 'documents', name: '文档下载', icon: 'file' }, { id: 'api', name: 'API 接口', icon: 'connection' }, { id: 'settings', name: '设置', icon: 'settings' }]
 const axes = ['domain', 'task', 'method'] as const
 const axisNames = { domain: '研究领域', task: '任务目标', method: '方法机制' }
 const readStates = ['unread', 'read', 'favorite', 'later', 'irrelevant']
@@ -75,11 +72,6 @@ function PaperRow({ paper, taxonomy }: { paper: Work; taxonomy: Taxonomy }) {
     <p className="paper-reason">{paper.relevance?.reason || paper.relevance_reason || '相关性待进一步核验。'}</p>
     <div className="tag-line">{names.slice(0, 3).map(n => <span key={n} className="tag">{n}</span>)}<span className="reading-level">{label(paper.reading_level || 'metadata_only')}</span></div>
   </article>
-}
-
-function Coverage({ items }: { items?: Obj[] }) {
-  if (!array(items).length) return <p className="muted">暂无来源检查记录</p>
-  return <div className="table-wrap"><table><thead><tr><th>来源</th><th>状态</th><th>获取</th><th>范围</th><th>时间</th></tr></thead><tbody>{array<Obj>(items).map((c, i) => { const info = sourceCoverageText(c); return <tr key={`${c.source}-${c.query}-${i}`}><td><strong>{c.source}</strong>{info.query && <small>{info.query}</small>}</td><td><Badge value={c.status} />{(info.message || info.continuation) && <HelpHint label={`${c.source}检索`}>{info.message}{info.continuation && <><br />{info.continuation}</>}</HelpHint>}</td><td>{c.count ?? '—'}</td><td>{info.range}</td><td className="nowrap">{fmtDate(c.checked_at, true)}</td></tr> })}</tbody></table></div>
 }
 
 export default function App() {
@@ -133,9 +125,9 @@ export default function App() {
         {route.page === 'archive' && <Archive {...common} />}
         {route.page === 'history' && <HistoryReportPage {...common} id={decodeURIComponent(route.id)} />}
         {route.page === 'documents' && <DocumentsPage />}
-        {route.page === 'papers' && <PaperWorkspace {...common} query={route.query} cancelJob={cancelJob} retryJob={retryJob} />}
+        {route.page === 'papers' && <><Heading eyebrow="" title="论文库" /><Library {...common} query={route.query} /></>}
         {route.page === 'paper' && <PaperDetail {...common} id={decodeURIComponent(route.id)} createJob={createJob} />}
-        {route.page === 'tasks' && <><Heading eyebrow="" title="任务与来源" /><Tasks version={version} cancelJob={cancelJob} retryJob={retryJob} activeJob={status?.active_job as Job | undefined} startHistory={days => createJob('historical', true, undefined, days)} busy={busy} /></>}
+        {route.page === 'tasks' && <><Heading eyebrow="" title="任务进度" /><Tasks version={version} cancelJob={cancelJob} retryJob={retryJob} activeJob={status?.active_job as Job | undefined} /></>}
         {route.page === 'help' && <HelpPage />}
         {route.page === 'api' && <ModelConfigPage version={version} run={run} busy={busy} />}
         {route.page === 'settings' && <Settings {...common} query={route.query} createJob={createJob} />}
@@ -147,11 +139,6 @@ export default function App() {
 
 type Common = { taxonomy: Taxonomy; version: number; run: (f: () => Promise<any>, success?: string) => Promise<any>; busy: boolean }
 type Filters = Record<string, string>
-function PaperWorkspace({ query, cancelJob, retryJob, ...common }: Common & { query: string; cancelJob: (id: string) => void; retryJob: (id: string) => void }) {
-  const taskTab = new URLSearchParams(query).get('tab') === 'tasks'
-  return <><Heading eyebrow="" title="论文库" /><nav className="library-tabs" role="tablist" aria-label="论文库内容"><a role="tab" aria-selected={!taskTab} href="#papers">论文</a><a role="tab" aria-selected={taskTab} href="#papers?tab=tasks">任务与来源</a></nav><div role="tabpanel">{taskTab ? <Tasks version={common.version} cancelJob={cancelJob} retryJob={retryJob} /> : <Library {...common} query={query} />}</div></>
-}
-
 function PaperDetail({ id, taxonomy, run, busy, version, createJob }: Common & { id: string; createJob: (kind?: string, refreshReport?: boolean, paperId?: string) => any }) {
   const [readingSelection, setReadingSelection] = useState(false)
   const [paper, setPaper] = useState<Work | null>(null)
@@ -168,7 +155,7 @@ function PaperDetail({ id, taxonomy, run, busy, version, createJob }: Common & {
   const resourceNames: Obj = { inference_code: '推理代码', training_code: '训练代码', weights: '模型权重', dataset: '数据集', evaluation_code: '评测代码', demo: '演示', license: '许可证' }
   const resources = Array.isArray(paper.resources) ? paper.resources : Object.entries(paper.resources || {}).map(([kind, r]) => ({ kind, ...(typeof r === 'object' && r ? r : { status: r }) }))
   return <><div className="breadcrumb"><a href="#papers">论文库</a><span>/</span><span>论文与证据</span></div><header className="paper-header"><div className="paper-meta"><span>{paper.venue || paper.source}</span><Badge value={paper.venue_status || 'unknown'} /><Badge value={paper.reading_level || 'metadata_only'} /></div><h1>{paper.title}</h1>{paper.title_zh && <p>{paper.title_zh}</p>}<p className="authors">{array(paper.authors).map(a => typeof a === 'string' ? a : textValue(a.name)).join(' · ')}</p><div className="paper-links"><External href={paper.url}>论文原文</External><External href={paper.pdf_url}>PDF</External><External href={paper.repository_url || paper.github_url}>代码仓库</External><button className="button primary small" disabled={busy} onClick={() => setReadingSelection(true)}>选择精读</button></div></header>
-    {readingSelection && <ReadingSelection ids={[id]} onClose={() => setReadingSelection(false)} onSaved={result => { setReadingSelection(false); run(async () => result); window.location.hash = 'documents' }} />}
+    {readingSelection && <ReadingSelection ids={[id]} onClose={() => setReadingSelection(false)} onSaved={result => { setReadingSelection(false); run(async () => result); window.location.hash = 'documents?tab=deep' }} />}
     <PaperDocuments paperId={id} /><div className="detail-layout"><div className="detail-main"><section className="detail-section"><h2>为什么相关</h2><p>{paper.relevance?.reason || '尚无相关性解释。'}</p><div className="metadata-grid"><div><span>首次发表</span>{fmtDate(paper.published, true)}</div><div><span>最新修订</span>{fmtDate(paper.updated, true)}</div><div><span>首次发现</span>{fmtDate(paper.first_seen_at, true)}</div><div><span>原文版本</span>{paper.version ? `第 ${String(paper.version).replace(/^v/, '')} 版` : '来源未提供'}</div></div>{axes.map(axis => <div className="axis-row" key={axis}><strong>{axisNames[axis]}</strong><div>{array<string>(paper.tags?.[axis]).map(tag => <span key={tag} className="tag" title={taxonomy[axis].find(t => t.id === tag)?.definition}>{taxonomy[axis].find(t => t.id === tag)?.name || tag}</span>)}{!array(paper.tags?.[axis]).length && <span className="muted">尚未分类</span>}</div></div>)}</section>
       {paper.coarse_review?.report_date && <section className="detail-section"><h2>粗读记录</h2><p>{paper.ai_suggestions?.screen?.overview}</p><a href={coarseReportHref(paper.coarse_review)}>查看 {paper.coarse_review.report_date} 的来源粗读汇报 ↗</a></section>}
       <section className="detail-section"><h2>论文摘要</h2><p className="abstract">{paper.abstract || '尚未取得摘要。'}</p></section>
@@ -182,28 +169,24 @@ function PaperDetail({ id, taxonomy, run, busy, version, createJob }: Common & {
   </>
 }
 
-function Tasks({ version, cancelJob, retryJob, activeJob, startHistory, busy }: { version: number; cancelJob: (id: string) => void; retryJob: (id: string) => void; activeJob?: Job; startHistory?: (days: number) => void; busy?: boolean }) {
-  const [view, setView] = useState(new URLSearchParams(parseRoute().query).get('view') === 'sources' ? 'sources' : 'records')
-  const [sources, setSources] = useState<Obj>({ items: [], registry: {} })
-  const [error, setError] = useState('')
+function Tasks({ version, cancelJob, retryJob, activeJob }: { version: number; cancelJob: (id: string) => void; retryJob: (id: string) => void; activeJob?: Job }) {
   const [selected, setSelected] = useState('')
   const [detail, setDetail] = useState<Job | null>(null)
   const [detailError, setDetailError] = useState('')
   useEffect(() => {
-    const inspect = () => { const query = new URLSearchParams(parseRoute().query); setView(query.get('view') === 'sources' ? 'sources' : 'records'); setDetail(null); setSelected(query.get('job') || activeJob?.id || '') }
+    const inspect = () => { setDetail(null); setSelected(new URLSearchParams(parseRoute().query).get('job') || activeJob?.id || '') }
     inspect(); window.addEventListener('hashchange', inspect)
     return () => window.removeEventListener('hashchange', inspect)
   }, [])
   useEffect(() => { if (detail || detailError) document.getElementById('task-inspection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [detail?.id, detailError])
   useEffect(() => {
-    if (view !== 'sources') return
+    setDetailError(''); if (!selected) { setDetail(null); return }
     let live = true
-    const load = async () => { try { const s = await api('/sources'); if (live) { setSources(s); setError('') } } catch (e) { if (live) setError((e as Error).message) } }
-    load(); const timer = setInterval(load, 5000); return () => { live = false; clearInterval(timer) }
-  }, [version, view])
-  useEffect(() => { setDetailError(''); if (!selected) { setDetail(null); return }; let live = true; const load = () => api<Job>(`/jobs/${encodeURIComponent(selected)}`).then(j => { if (live) { setDetail(j); setDetailError('') } }).catch(e => { if (live) { setDetail(null); setDetailError(e.message) } }); load(); const timer = setInterval(load, 2500); return () => { live = false; clearInterval(timer) } }, [selected, version])
-  return <><div className="workspace-switcher"><nav className="library-tabs" aria-label="任务与来源视图"><a href="#tasks" aria-current={view === 'records' ? 'page' : undefined}>任务</a><a href="#tasks?view=sources" aria-current={view === 'sources' ? 'page' : undefined}>来源</a></nav>{startHistory && <NewHistoryTask start={startHistory} disabled={busy || Boolean(activeJob)} />}</div>{error && view === 'sources' && <p className="error-text" role="alert">{error}</p>}
-    {view === 'records' ? <><TaskHistoryPage version={version} onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
-    {(detail || detailError) && <section id="task-inspection" aria-label="已选任务详情"><div className="section-title"><h2>任务详情</h2><button className="text-button" onClick={() => { setSelected(''); window.location.hash = 'tasks' }}>收起</button></div>{detailError && <p className="error-text" role="alert">{detailError}</p>}{detail && (isActive(detail) ? <JobProgress job={detail} onCancel={cancelJob} /> : <><TaskFiles task={{ ...detail, record_date: detail.report_date, report_revision: detail.coarse_report?.revision_id, reviewed_count: detail.coarse_report?.reviewed_count }} onError={setDetailError} /><details className="task-run-details"><summary>运行详情</summary><JobProgress job={detail} onCancel={cancelJob} /></details></>)}</section>}</> : <section className="sources-section"><div className="section-heading"><h2>来源</h2><HelpHint label="来源检查">这里只显示检索范围和读取进度，不代表最终入库数量。待续表示尚未读完，下一次继续；网站验证失败不等于没有论文。详细说明见使用帮助。</HelpHint></div><Coverage items={sources.items} /></section>}
+    const load = () => api<Job>(`/jobs/${encodeURIComponent(selected)}`).then(job => { if (live) { setDetail(job); setDetailError('') } }).catch(error => { if (live) { setDetail(null); setDetailError(error.message) } })
+    load(); const timer = setInterval(load, 2500)
+    return () => { live = false; clearInterval(timer) }
+  }, [selected, version])
+  return <><TaskHistoryPage version={version} onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
+    {(detail || detailError) && <section id="task-inspection" aria-label="已选任务详情"><div className="section-title"><h2>任务详情</h2><button className="text-button" onClick={() => { setSelected(''); window.location.hash = 'tasks' }}>收起</button></div>{detailError && <p className="error-text" role="alert">{detailError}</p>}{detail && (isActive(detail) ? <JobProgress job={detail} onCancel={cancelJob} /> : <><TaskFiles task={{ ...detail, record_date: detail.report_date, report_revision: detail.coarse_report?.revision_id, reviewed_count: detail.coarse_report?.reviewed_count }} onError={setDetailError} /><details className="task-run-details"><summary>运行详情</summary><JobProgress job={detail} onCancel={cancelJob} /></details></>)}</section>}
   </>
 }

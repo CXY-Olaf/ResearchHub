@@ -310,6 +310,28 @@ def retry(request: Request, jid: str):
     return s.job(jid)
 
 
+@app.get('/api/briefing-files')
+def briefing_files(request: Request, q: str = Query('', max_length=200), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+    # Files belong to saved research results, not disposable task logs.
+    sql = """WITH files AS (
+      SELECT r.job_id AS id,r.report_date AS record_date,r.revision_id AS report_revision,
+             r.created_at,j.kind,
+             CASE WHEN j.kind='historical' THEN COALESCE(json_extract(r.payload,'$.history_days'),json_extract(j.checkpoint,'$.preferences.history_days'),90) END AS history_days,
+             COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.reviewed_items'),json_array_length(r.payload,'$.items'),0) AS reviewed_count
+      FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind IN ('daily','historical')
+    ), ranked AS (
+      SELECT *,ROW_NUMBER() OVER(PARTITION BY CASE WHEN kind='historical' THEN id ELSE record_date END ORDER BY created_at DESC,report_revision DESC) AS latest
+      FROM files WHERE reviewed_count>0
+    ) """
+    condition = " WHERE latest=1 AND (record_date LIKE ? OR CASE WHEN kind='historical' THEN '历史回查' ELSE '每日汇报' END LIKE ?)"
+    term = '%' + q.strip() + '%'
+    with store(request).connect() as db:
+        db.execute('BEGIN')
+        total = db.execute(sql + 'SELECT COUNT(*) FROM ranked' + condition, (term, term)).fetchone()[0]
+        rows = db.execute(sql + 'SELECT id,record_date,report_revision,created_at,kind,history_days,reviewed_count FROM ranked' + condition + ' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?', (term, term, page_size, (page - 1) * page_size)).fetchall()
+    return {'items': [dict(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
+
+
 @app.get('/api/reports')
 def reports(request: Request):
     with store(request).connect() as db:

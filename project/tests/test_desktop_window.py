@@ -11,6 +11,7 @@ def state(root):
 
 
 def test_quit_closes_only_recorded_window_even_after_parent_restart(tmp_path,monkeypatch):
+    monkeypatch.setattr(window,'os',SimpleNamespace(name='nt'))
     record=state(tmp_path)
     atomic_json(tmp_path/window.STATE,record)
     monkeypatch.setattr(window,'_window_pid',lambda hwnd:200 if hwnd==100 else 999)

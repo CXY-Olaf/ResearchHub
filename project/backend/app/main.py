@@ -26,6 +26,7 @@ from .documents.api import router as documents_router
 from .desktop_control import router as desktop_router
 from .task_history import router as task_history_router
 from .reading_queue import router as reading_queue_router
+from .history_reports import router as history_reports_router
 from .file_locations import OpenFolderRequest, output_folder
 from .schemas import AnnotationRequest, JobCreationResponse, JobRequest, JobResponse, ReadingRequest, SettingsRequest
 from .settings import DATA, ROOT, config, dumps, now, today
@@ -42,6 +43,7 @@ async def lifespan(app):
 app = FastAPI(title='ResearchHub 研究工作台', version='1.0.0', lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', '[::1]', 'testserver'])
 app.include_router(prompt_router)
+app.include_router(history_reports_router)
 app.include_router(management_router)
 app.include_router(research_plan_router)
 app.include_router(documents_router)
@@ -221,8 +223,8 @@ def status(request: Request):
     s = store(request)
     with s.connect() as db:
         active = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").fetchone()
-        latest = db.execute('SELECT payload FROM reports ORDER BY report_date DESC,created_at DESC,rowid DESC LIMIT 1').fetchone()
-        counts = {'papers': db.execute('SELECT COUNT(*) FROM papers p WHERE p.id NOT IN (SELECT paper_id FROM paper_trash) AND ' + LIBRARY_VISIBLE_SQL).fetchone()[0], 'reports': db.execute('SELECT COUNT(DISTINCT report_date) FROM reports').fetchone()[0]}
+        latest = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind<>'historical' ORDER BY r.report_date DESC,r.created_at DESC,r.rowid DESC LIMIT 1").fetchone()
+        counts = {'papers': db.execute('SELECT COUNT(*) FROM papers p WHERE p.id NOT IN (SELECT paper_id FROM paper_trash) AND ' + LIBRARY_VISIBLE_SQL).fetchone()[0], 'reports': db.execute("SELECT COUNT(DISTINCT r.report_date) FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind<>'historical'").fetchone()[0]}
     return {'today': today(), 'timezone': 'Asia/Shanghai', 'active_job': s.job(active['id']) if active else None,
             'latest_report': decode(latest['payload']) if latest else None, 'model': analysis.status(), 'counts': counts}
 
@@ -242,7 +244,12 @@ def jobs(request: Request):
 
 @app.get('/api/jobs/{jid}', response_model=JobResponse)
 def job(request: Request, jid: str):
-    return require_job(store(request), jid)
+    s = store(request)
+    result = require_job(s, jid)
+    with s.connect() as db:
+        row = db.execute("SELECT revision_id,COALESCE(json_extract(payload,'$.reviewed_count'),json_array_length(payload,'$.items')) AS reviewed_count FROM reports WHERE job_id=?", (jid,)).fetchone()
+    result['coarse_report'] = dict(row) if row else None
+    return result
 
 
 @app.post('/api/jobs/{jid}/cancel', response_model=JobResponse)
@@ -285,7 +292,7 @@ def retry(request: Request, jid: str):
             # A terminal historical pass consumed its collection. Re-collect from
             # durable source cursors instead of replaying the same truncated batch.
             checkpoint = {key: value for key, value in checkpoint.items()
-                          if key in ('window_start', 'window_end', 'preferences', 'prompt_bindings', 'execution_config', 'research_plan', 'research_plan_revision')}
+                          if key in ('window_start', 'window_end', 'preferences', 'prompt_bindings', 'execution_config', 'research_plan', 'research_plan_revision', 'history_scan_id')}
         if job['kind'] == 'reading' and checkpoint.get('reading', {}).get('status') != 'completed':
             checkpoint.pop('reading', None)
         if job['kind'] == 'historical' and db.execute('SELECT 1 FROM reports WHERE job_id=?', (jid,)).fetchone():
@@ -309,7 +316,7 @@ def reports(request: Request):
         rows = db.execute("""SELECT payload FROM (
             SELECT payload,report_date,ROW_NUMBER() OVER (
                 PARTITION BY report_date ORDER BY created_at DESC,rowid DESC) AS latest
-            FROM reports) WHERE latest=1 ORDER BY report_date DESC""").fetchall()
+            FROM reports WHERE job_id IN (SELECT id FROM jobs WHERE kind<>'historical')) WHERE latest=1 ORDER BY report_date DESC""").fetchall()
     result = []
     for row in rows:
         report = decode(row['payload'])
@@ -335,7 +342,7 @@ def reconcile_report_library(request: Request, report_date: str):
 def revisions(request: Request, report_date: str):
     validate_date(report_date)
     with store(request).connect() as db:
-        rows = db.execute('SELECT payload FROM reports WHERE report_date=? ORDER BY created_at DESC,rowid DESC', (report_date,)).fetchall()
+        rows = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind<>'historical' ORDER BY r.created_at DESC,r.rowid DESC", (report_date,)).fetchall()
     return {'items': [{k: decode(r['payload'])[k] for k in ('revision_id', 'created_at', 'status', 'summary')} for r in rows]}
 
 

@@ -77,19 +77,26 @@ def test_arxiv_no_results_permission_and_truncation_are_distinct():
     assert coverage[0]["next_cursor"] is None
 
 
-def test_aaai_continuation_advances_issues_not_just_details():
+def test_aaai_continuation_advances_issues_not_just_details(monkeypatch):
+    from backend.app import conference_scan
+    clock = [0]
+    monkeypatch.setattr(conference_scan.time, 'monotonic', lambda: clock[0])
     cfg = c._config()
     cfg["sources"]["conferences"]["venues"] = [{"id": "AAAI", "parser": "aaai", "root": "https://ojs.aaai.org/index.php/AAAI/issue/archive", "tracks": ["main"]}]
+    cfg['preferences']['conference_scan_seconds'] = 15
     root = "<ul>" + "".join(f'<li>AAAI 2026 <a href="https://ojs.aaai.org/index.php/AAAI/issue/view/{i}">AAAI 2026 Technical Tracks {i}</a></li>' for i in range(1, 6)) + "</ul>"
     calls = []
     class HTTP:
         def get(self, url, **kwargs):
             calls.append(url)
+            if '/issue/view/' in url:
+                clock[0] += 5
             body = root if "archive" in url else '<a href="https://ojs.aaai.org/index.php/AAAI/article/view/123">A Formal Analysis of Static Matrix Multiplication</a>'
             return body, {"url": url, "final_url": url, "raw_path": "fixture.html", "sha256": "fixture", "cached": False}
     _, cov = c._collect_conferences(cfg, "2026-11-18", "2026-11-25", HTTP(), lambda *args: None, lambda: False)
     assert cov[0]["status"] == "truncated"
-    assert cov[0]["next_cursor"] == {"page_offset": 3, "detail_offset": 0}
+    assert cov[0]['next_cursor']['page_offset'] == 3
+    assert cov[0]['next_cursor']['detail_offset'] == 0
     cfg["checkpoints"] = {"AAAI|official_registry": {"next_cursor": cov[0]["next_cursor"]}}
     calls.clear()
     _, second = c._collect_conferences(cfg, "2026-11-18", "2026-11-25", HTTP(), lambda *args: None, lambda: False)

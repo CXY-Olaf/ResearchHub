@@ -25,7 +25,7 @@ def render(report: dict) -> str:
     detailed = report.get('reviewed_items', report['items']) if coarse else report['items']
     overview = (f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；粗读记录 {len(detailed)} 篇，优先推荐 {len(report['items'])} 篇。" if coarse else
                 f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；完成精读 {s['deep_reads']} 篇；待精读 {s['deferred']} 篇。")
-    lines = [f"# 研究日报 · {report['report_date']}", '',
+    lines = [f"# {'历史回查粗读汇报' if report.get('report_kind') == 'historical' else '研究日报'} · {report['report_date']}", '',
              f"版本 `{report['revision_id']}` · 生成于 {report['created_at']} · 状态：{report['status']}", '',
              '## 今日概览', '',
              overview, '',
@@ -110,18 +110,22 @@ def snapshot_daily_papers(store, job, papers):
 
 
 def archive(store, job, papers, coverage, readings):
+    historical = job.get('kind') == 'historical'
     with store.connect() as db:
         if db.execute('SELECT 1 FROM deleted_report_revisions WHERE job_id=?', (job['id'],)).fetchone():
             raise RuntimeError('该任务的归档已由用户删除，请创建新任务。')
         old = db.execute('SELECT payload FROM reports WHERE job_id=?', (job['id'],)).fetchone()
-        previous_reports = db.execute('SELECT payload FROM reports WHERE report_date=? ORDER BY created_at', (job['report_date'],)).fetchall()
+        previous_reports = [] if historical else db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind<>'historical' ORDER BY r.created_at", (job['report_date'],)).fetchall()
         purged = {row['paper_id'] for row in db.execute('SELECT paper_id FROM paper_purges')}
     if old:
         report = decode(old['payload'])
         materialize_committed(store, report)
         return report
     processed_this_run = len(papers)
-    papers = snapshot_daily_papers(store, job, papers)
+    if not historical:
+        papers = snapshot_daily_papers(store, job, papers)
+    else:
+        papers = [p for p in papers if p['id'] not in purged and not p.get('in_trash')]
     previous_readings = {}
     for prior in previous_reports:
         for reading in decode(prior['payload']).get('readings', []):
@@ -142,6 +146,10 @@ def archive(store, job, papers, coverage, readings):
     selected, selection = select_items(eligible_reviews, preference, coverage, enforce=coarse)
     from .report_selection import review_items
     reviewed = review_items(papers, preference, bindings) if coarse else list(selected)
+    if historical:
+        selected = list(reviewed)
+        selection.update(selected=len(selected), reviewed_count=len(reviewed), source_policy_applied=False,
+                         source_quota_shortfall=0, reasons=[])
     selected_ids = {p['id'] for p in selected}
     reviewed = selected + [p for p in reviewed if p['id'] not in selected_ids]
     selection['reviewed_count'] = len(reviewed)
@@ -191,6 +199,9 @@ def archive(store, job, papers, coverage, readings):
               'research_plan': job['checkpoint'].get('research_plan')}
     if coarse:
         report.update(reviewed_items=reviewed, reviewed_count=len(reviewed))
+    if historical:
+        report.update(report_kind='historical', history_days=preference.get('history_days', 90),
+                      window_start=job['checkpoint'].get('window_start'), window_end=job['checkpoint'].get('window_end'))
     for p in selected[:5]:
         report['highlights'].append(f"{safe_text(p['title'])}：{p.get('event_type')}。{p.get('relevance', {}).get('reason', '')}")
     if not selected:
@@ -221,7 +232,7 @@ def archive(store, job, papers, coverage, readings):
 
 def materialize(root: Path, report: dict, update_latest=True):
     date = report['report_date']
-    folder = root / 'reports' / date[:4] / date[5:7] / date
+    folder = root / 'reports' / 'history' / report['job_id'] if report.get('report_kind') == 'historical' else root / 'reports' / date[:4] / date[5:7] / date
     revision = folder / 'revisions' / report['revision_id']
     revision.mkdir(parents=True, exist_ok=True)
     for target in ((revision, folder) if update_latest else (revision,)):
@@ -242,7 +253,7 @@ def materialize_committed(store, report):
 
 def cleanup_deleted_reports(store, db):
     root = (store.root / 'reports').resolve()
-    rows = db.execute('SELECT report_date,revision_id FROM deleted_report_revisions').fetchall()
+    rows = db.execute('SELECT report_date,revision_id,job_id FROM deleted_report_revisions').fetchall()
     dates = set()
     for row in rows:
         day, rid = row['report_date'], row['revision_id']
@@ -254,13 +265,16 @@ def cleanup_deleted_reports(store, db):
             raise OSError('Invalid report cleanup path')
         if target.exists():
             shutil.rmtree(target)
+        history = (root / 'history' / row['job_id']).resolve()
+        if history.is_relative_to(root / 'history') and history != root / 'history' and history.exists():
+            shutil.rmtree(history)
         dates.add(day)
     for day in dates:
         folder = (root / day[:4] / day[5:7] / day).resolve()
         latest = store.report(day, db=db)
         if latest:
             materialize(store.root, latest)
-        elif folder.exists() and folder.is_relative_to(root) and folder != root:
+        elif not db.execute('SELECT 1 FROM reports WHERE report_date=?', (day,)).fetchone() and folder.exists() and folder.is_relative_to(root) and folder != root:
             shutil.rmtree(folder)
 
 

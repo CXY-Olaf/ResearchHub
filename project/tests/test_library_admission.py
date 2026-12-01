@@ -72,7 +72,7 @@ def test_admission_keeps_content_versions_notes_and_manual_tags(store):
     change = store.admit_papers([pid, pid], task['id'])
     assert list(change) == [pid]
     assert change[pid] == {'library_state': 'reviewed', 'coarse_review': {
-        'job_id': task['id'], 'report_date': '2026-12-01', 'mode': 'abstract_review'}}
+        'job_id': task['id'], 'report_date': '2026-12-01', 'mode': 'abstract_review', 'report_kind': 'daily'}}
     after = store.paper(pid)
     assert after['annotation'] == before['annotation']
     assert after['versions'] == before['versions']

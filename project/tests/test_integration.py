@@ -296,7 +296,7 @@ def test_model_budget_reservation_survives_hard_worker_recovery(db, monkeypatch,
     assert db.paper(selected['id'])['readings'][0]['model_calls_actual'] == 0
 
 
-def test_history_bootstrap_once_across_days_and_checkpoint_namespace(db, monkeypatch, pipeline_module):
+def test_daily_never_queues_history_and_explicit_history_has_separate_cursors(db, monkeypatch, pipeline_module):
     pipeline = pipeline_module
     def collect(_cfg, since, until, *_args, **_kwargs):
         return {'papers': [], 'coverage': [{'source': 'arxiv', 'query': 'synthetic-history-test',
@@ -305,12 +305,14 @@ def test_history_bootstrap_once_across_days_and_checkpoint_namespace(db, monkeyp
     first = db.create_job(request(day='2026-01-01'))[0]
     pipeline.run(db, db.claim('worker'), 'worker')
     assert db.job(first['id'])['status'] == 'completed'
+    assert db.claim('worker') is None
+    db.create_job({**request(day='2026-01-01', key='manual-history'), 'kind':'historical', 'history_days':90})
     historical = db.claim('worker')
     assert historical['kind'] == 'historical'
     pipeline.run(db, historical, 'worker')
     checkpoints = db.checkpoint_map()
     assert 'arxiv|synthetic-history-test' in checkpoints
-    assert 'historical|arxiv|synthetic-history-test' in checkpoints
+    assert f"historical:{historical['id']}|arxiv|synthetic-history-test" in checkpoints
     second = db.create_job(request(key='next-day-user-click', day='2026-01-02'))[0]
     pipeline.run(db, db.claim('worker'), 'worker')
     assert db.job(second['id'])['status'] == 'completed'

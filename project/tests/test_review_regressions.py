@@ -41,7 +41,7 @@ def test_partial_historical_retry_continues_source_cursor_with_immutable_coarse_
     job = db.create_job(job_request(kind='historical'))[0]
     pipeline_module.run(db, db.claim('first'), 'first')
     assert db.job(job['id'])['status'] == 'partial'
-    original = db.report(job['report_date'])
+    original = db.report(job['report_date'], 'rev_' + job['id'].removeprefix('job_'))
     assert original is not None
     binding_snapshot = db.job(job['id'])['checkpoint']['prompt_bindings']
     response = client.post('/api/jobs/' + job['id'] + '/retry')
@@ -53,7 +53,8 @@ def test_partial_historical_retry_continues_source_cursor_with_immutable_coarse_
     assert response.json()['id'] != job['id']
     assert db.job(response.json()['id'])['status'] == 'completed'
     assert db.report(job['report_date'], original['revision_id']) == original
-    assert db.report(job['report_date'])['revision_id'] != original['revision_id']
+    assert db.report(job['report_date']) is None
+    assert client.get('/api/history-reports/'+response.json()['id']).json()['revision_id'] != original['revision_id']
     assert client.get('/api/papers').json()['total'] == 2
 
 

@@ -86,6 +86,9 @@ class Store:
             apply_migrations(db, ROOT / 'backend' / 'migrations')
         from .coarse_reading import reconcile_legacy_candidates
         reconcile_legacy_candidates(self)
+        with self.connect(True) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='papers'").fetchone():
+                db.execute("UPDATE papers SET payload=json_set(payload,'$.coarse_review.report_kind',COALESCE((SELECT kind FROM jobs WHERE id=json_extract(papers.payload,'$.coarse_review.job_id')),'daily')) WHERE json_type(payload,'$.coarse_review')='object' AND json_type(payload,'$.coarse_review.report_kind') IS NULL")
 
     def preserve_sources(self, value):
         """Move references out of disposable cache while retaining a single shared raw blob."""
@@ -144,7 +147,7 @@ class Store:
     def create_job(self, request: dict):
         date = request['report_date']
         identity_fields = ('report_date', 'kind', 'paper_id', 'refresh', 'planning_text',
-                           'document_kind', 'document_template_id', 'document_template_version')
+                           'document_kind', 'document_template_id', 'document_template_version', 'history_days')
         with self.connect(True) as db:
             from .desktop_control import pending
             if pending(self.root):
@@ -360,7 +363,7 @@ class Store:
         if db is None:
             with self.connect(True) as connection:
                 return self.admit_papers(pids, job_id, owner=owner, db=connection)
-        job = db.execute('SELECT report_date,status,owner,cancel_requested FROM jobs WHERE id=?', (job_id,)).fetchone()
+        job = db.execute('SELECT report_date,kind,status,owner,cancel_requested FROM jobs WHERE id=?', (job_id,)).fetchone()
         if not job:
             raise KeyError(job_id)
         if owner is not None and (job['status'] != 'running' or job['owner'] != owner or job['cancel_requested']):
@@ -374,7 +377,7 @@ class Store:
             raise ValueError('回收站论文不能自动重新入库。')
         if any(not row['reported'] for row in rows):
             raise ValueError('论文必须出现在本任务已保存的完整粗读汇报中，才能正式入库。')
-        review = {'job_id': job_id, 'report_date': job['report_date'], 'mode': 'abstract_review'}
+        review = {'job_id': job_id, 'report_date': job['report_date'], 'mode': 'abstract_review', 'report_kind': job['kind']}
         db.execute("UPDATE papers SET payload=json_set(payload,'$.library_state','reviewed','$.coarse_review',json(?)) WHERE id IN (SELECT value FROM json_each(?))", (dumps(review), encoded))
         return {pid: {'library_state': 'reviewed', 'coarse_review': dict(review)} for pid in pids}
 
@@ -425,7 +428,8 @@ class Store:
         with self.connect(True) as db:
             job_kind = db.execute('SELECT kind,checkpoint FROM jobs WHERE id=?', (jid,)).fetchone()
             revision = decode(job_kind['checkpoint']).get('research_plan_revision', 0) if job_kind else 0
-            namespace = (f'plan:{revision}|' if revision else '') + ('historical|' if job_kind and job_kind['kind'] == 'historical' else '')
+            history_id = decode(job_kind['checkpoint']).get('history_scan_id', jid) if job_kind else jid
+            namespace = (f'plan:{revision}|' if revision else '') + (f'historical:{history_id}|' if job_kind and job_kind['kind'] == 'historical' else '')
             for item in coverage:
                 source = str(item.get('source', 'unknown'))
                 query = str(item.get('query', 'default'))
@@ -452,7 +456,7 @@ class Store:
         if revision:
             row = db.execute('SELECT payload FROM reports WHERE report_date=? AND revision_id=?', (report_date, revision)).fetchone()
         else:
-            row = db.execute('SELECT payload FROM reports WHERE report_date=? ORDER BY created_at DESC,rowid DESC LIMIT 1', (report_date,)).fetchone()
+            row = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind<>'historical' ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1", (report_date,)).fetchone()
         return decode(row['payload']) if row else None
 
     def preferences(self):

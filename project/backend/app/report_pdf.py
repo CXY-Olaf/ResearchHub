@@ -44,8 +44,8 @@ def render_tex(report, template, taxonomy=None):
     return render(report, template, taxonomy)
 
 
-def export_pdf(store, report_date, revision=None):
-    report = store.report(report_date, revision)
+def export_pdf(store, report_date, revision=None, *, report=None):
+    report = report if report is not None else store.report(report_date, revision)
     if report is None:
         raise DocumentError('这份归档已不存在。', 404)
     rid = report['revision_id']
@@ -65,7 +65,7 @@ def export_pdf(store, report_date, revision=None):
         _locks[key] = lock, users + 1
     try:
         with _exporting(store), lock:
-            folder = root / 'reports' / report_date[:4] / report_date[5:7] / report_date / 'revisions' / rid
+            folder = (root / 'reports' / 'history' / report['job_id'] if report.get('report_kind') == 'historical' else root / 'reports' / report_date[:4] / report_date[5:7] / report_date) / 'revisions' / rid
             target = folder / 'report.pdf'
             fingerprint = folder / 'report.pdf.sha256'
             with store.connect(True) as db:

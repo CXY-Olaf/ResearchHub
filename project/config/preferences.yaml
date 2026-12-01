@@ -8,8 +8,9 @@ max_candidates: 200
 github_page_size: 5
 github_max_pages: 1
 github_query_limit: 3
-conference_year_limit: 1
-conference_detail_limit: 3
+conference_year_limit: 3
+conference_detail_limit: 0
+conference_scan_seconds: 60
 conference_candidate_limit: 60
 verify_limit: 8
 deep_read_limit: 2

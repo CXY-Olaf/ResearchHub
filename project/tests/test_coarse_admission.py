@@ -70,7 +70,8 @@ def test_historical_admission_also_has_a_saved_coarse_report(archive_app, monkey
     pipeline.run(h.store,claimed,'archive-fixture-worker')
     library=h.client.get('/api/papers').json()['items']
     assert len(library)==1
-    report=h.store.report('2026-11-25')
+    assert h.store.report('2026-11-25') is None
+    report=h.client.get('/api/history-reports/'+task['id']).json()
     assert report['job_id']==task['id']
     assert library[0]['id'] in {p['id'] for p in report['reviewed_items']}
     assert library[0]['coarse_review']['job_id']==report['job_id']

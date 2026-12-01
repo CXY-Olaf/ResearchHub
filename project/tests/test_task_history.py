@@ -115,6 +115,11 @@ def test_purge_preserves_research_archives_documents_and_durable_cursors(hub):
     with store.connect(True) as db:
         db.execute('UPDATE jobs SET checkpoint=? WHERE id=?', (dumps(checkpoint), jid))
     report = reports.archive(store, {'id': jid, 'report_date': '2026-11-29', 'checkpoint': checkpoint}, checkpoint['papers'], [], [])
+    listing = client.get('/api/task-history').json()['items'][0]
+    assert listing['report_revision'] == report['revision_id']
+    assert listing['reviewed_count'] == len(report['items'])
+    detail = client.get('/api/jobs/' + jid).json()
+    assert detail['coarse_report']['revision_id'] == report['revision_id']
     with store.connect(True) as db:
         db.execute('INSERT INTO document_tasks VALUES(?,?,?,?,?)', (jid, paper['id'], 'analysis', '{}', now()))
         db.execute('INSERT INTO document_artifacts VALUES(?,?,?,?,?,?)', ('artifact', jid, paper['id'], 'analysis', '{}', now()))

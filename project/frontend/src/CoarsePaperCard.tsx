@@ -1,5 +1,6 @@
 import type { Taxonomy, Work } from './types'
 import { array, fmtDate, label } from './utils'
+import { coarseReportHref } from './coarse-review'
 
 const axes = [['domain', '领域'], ['task', '任务'], ['method', '方法']] as const
 const names: Record<string, string> = { arxiv: 'arXiv', github: 'GitHub' }
@@ -22,6 +23,6 @@ export default function CoarsePaperCard({ paper, taxonomy, onTag, introduction =
       return <div key={axis}><span>{title}</span><div>{tags.slice(0, 3).map(id => { const name = taxonomy[axis].find(tag => tag.id === id)?.name || id; return briefing ? <span className={`paper-label paper-label-${axis}`} key={id}>{name}</span> : <button className={`paper-label paper-label-${axis}`} title={`按${title}“${name}”筛选`} aria-label={`筛选${title}：${name}`} key={id} onClick={() => onTag?.(axis, id)}>{name}</button> })}{tags.length > 3 && <a href={`#paper/${encodeURIComponent(paper.id)}`} className="extra-labels">+{tags.length - 3}</a>}</div></div>
     })}{!briefing && <small>{aiTags ? 'AI 根据摘要给出的候选标签' : '根据标题与摘要匹配的候选标签'}，可在论文详情修正。</small>}</div> : !briefing && <p className="small-muted">分类待补充；粗读会整理领域、任务和方法标签。</p>}
     {!briefing && paper.relevance?.reason && <p className="coarse-relevance"><span>相关性</span>{String(paper.relevance.reason)}</p>}
-    {!briefing && paper.coarse_review?.report_date && <a className="small-muted" href={`#archive?date=${paper.coarse_review.report_date}&revision=${encodeURIComponent('rev_' + String(paper.coarse_review.job_id).replace(/^job_/, ''))}`}>来自 {paper.coarse_review.report_date} 粗读汇报 ↗</a>}
+    {!briefing && paper.coarse_review?.report_date && <a className="small-muted" href={coarseReportHref(paper.coarse_review)}>来自 {paper.coarse_review.report_date} {paper.coarse_review.report_kind === 'historical' ? '历史回查' : '每日'}粗读汇报 ↗</a>}
   </article>
 }

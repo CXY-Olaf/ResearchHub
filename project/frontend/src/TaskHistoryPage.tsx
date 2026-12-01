@@ -10,6 +10,7 @@ type RecordItem = {
   id: string; record_type: 'job' | 'manual'; record_date: string; kind: string; status: string;
   title: string; notes: string; revision: number; deleted_at: string | null; stage: string;
   created_at: string; started_at: string | null; finished_at: string | null; error: string | null;
+  history_days?: number; report_revision?: string; reviewed_count?: number;
 }
 type Result = { items: RecordItem[]; total: number; today: string }
 type Action = 'trash' | 'restore' | 'purge'
@@ -132,11 +133,12 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
     {(loadError || (actionError && !confirm)) && <p className="error-text" role="alert">{loadError || actionError}</p>}
     {result && !items.length ? <EmptyState title={trash ? '任务回收站为空' : '没有找到记录'} description={trash ? '已删除的任务和手动记录会显示在这里，可恢复或永久清理。' : '可以调整筛选条件，或添加一条手动记录。'} /> : <div className="table-wrap"><table className="task-history-table"><thead><tr><th><span className="sr-only">选择</span></th><th>记录名称 / 日期</th><th>状态 / 阶段</th><th>耗时</th><th>操作</th></tr></thead><tbody>{items.map(item => <tr key={item.id} data-record-id={item.id}>
       <td><input type="checkbox" aria-label={`选择记录 ${item.title}`} disabled={active(item) || busy} checked={selected.includes(item.id)} onChange={() => toggle(item.id)} /></td>
-      <td><strong>{item.title}</strong><small>{item.record_date} · {kinds[item.kind] || item.kind}</small>{item.notes && <p className="task-note" title={item.notes}>{item.notes}</p>}</td>
+      <td><strong>{item.title}</strong><small>{item.record_date} · {kinds[item.kind] || item.kind}{item.kind === 'historical' && item.history_days ? ` · 回查 ${item.history_days} 天` : ''}</small>{item.report_revision && <small>已保存粗读 {item.reviewed_count ?? 0} 篇</small>}{item.notes && <p className="task-note" title={item.notes}>{item.notes}</p>}</td>
       <td><span className={`badge badge-${item.status}`}>{item.status === 'note' ? '手动记录' : label(item.status)}</span><small>{label(item.stage)}</small>{item.error && <small className="error-text task-note" title={item.error}>{item.error}</small>}</td>
       <td>{item.record_type === 'manual' ? '—' : elapsed(item.started_at || item.created_at, item.finished_at || undefined)}</td>
       <td><div className="inline-actions">{trash ? <><button className="button small" disabled={busy} onClick={() => ask('restore', [item.id])}>恢复记录</button><button className="text-button danger-text" disabled={busy} onClick={() => ask('purge', [item.id])}>永久清理</button></> : <>
         {item.record_type === 'job' && <button className="button small" title={`任务编号：${item.id}`} onClick={() => onInspect(item.id)}>查看进度</button>}
+        {item.report_revision && <a className="button small" href={item.kind === 'historical' ? `#history/${encodeURIComponent(item.id)}` : `#archive?date=${item.record_date}&revision=${encodeURIComponent(item.report_revision)}`}>查看粗读汇报</a>}
         <button className="text-button" onClick={() => setEditor(item)}>编辑记录</button>
         {active(item) ? <button className="text-button" onClick={() => onCancel(item.id)}>取消任务</button> : <button className="text-button danger-text" disabled={busy} onClick={() => ask('trash', [item.id])}>删除记录</button>}
         {!active(item) && item.record_type === 'job' && (['failed', 'cancelled'].includes(item.status) || (item.kind !== 'daily' && item.status === 'partial')) && <button className="text-button" onClick={() => onRetry(item.id)}>继续 / 重试</button>}

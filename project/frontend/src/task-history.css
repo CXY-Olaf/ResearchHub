@@ -26,3 +26,10 @@
   .task-page-size { margin-left: 0; }
   .task-pagination { justify-content: center; gap: 10px; }
 }
+.history-start { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; margin: 0 0 32px; }
+.history-start .field { flex: 0 0 150px; width: 150px; margin: 0; }
+.history-start .small-muted { align-self: center; margin: 18px 0 0; }
+@media (max-width: 600px) {
+  .history-start { gap: 12px; }
+  .history-start .small-muted { flex-basis: 100%; margin: 0; }
+}

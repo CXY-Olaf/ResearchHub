@@ -50,7 +50,7 @@ def remove_reports(s, dates, revision=None):
         idle(db)
         rows = []
         for day in dates:
-            found = db.execute('SELECT * FROM reports WHERE report_date=?' + (' AND revision_id=?' if revision else ''), (day, revision) if revision else (day,)).fetchall()
+            found = db.execute('SELECT * FROM reports WHERE report_date=?' + (' AND revision_id=?' if revision else " AND job_id IN (SELECT id FROM jobs WHERE kind<>'historical')"), (day, revision) if revision else (day,)).fetchall()
             if not found:
                 raise HTTPException(404, '所选归档已不存在，请刷新后重试；本次未删除任何归档。')
             rows.extend(found)

@@ -14,6 +14,7 @@ export default function ReportSelection({ report }: { report: Report }) {
     return () => { live = false }
   }, [report.revision_id, report.selection, report.report_date])
   if (!details) return null
+  if (report.report_kind === 'historical') return <div className="briefing-selection-note"><span>本次回查完成粗读 <strong>{report.reviewed_count ?? report.reviewed_items?.length ?? 0}</strong> 篇</span>{details.pending_review_count > 0 && <span>待完成 {details.pending_review_count} 篇</span>}{details.incomplete_queries > 0 && <span>部分来源尚未查完</span>}</div>
   const legacyViolation = !details.source_policy_applied && details.limited_source_percent > 50
   const reviewed = coarseReviewGroups(report)
   const incompleteAnalysis = (report.prompt_runs || []).filter((r: Obj) => ['screen', 'classify'].includes(r.feature) && !['completed','disabled'].includes(r.status))

@@ -27,6 +27,8 @@ def run(store, job, owner):
         return
     jid = job['id']
     state = dict(job.get('checkpoint') or {})
+    if job['kind'] == 'historical':
+        state.setdefault('history_scan_id', jid)
     emit = lambda message, data=None: store.emit(jid, message, data)
     user_cancelled = lambda: store.cancelled(jid, owner)
     started = time.monotonic()
@@ -44,6 +46,8 @@ def run(store, job, owner):
         state['research_plan'] = get_plan(store, defaults=cfg)
         state['research_plan_revision'] = state['research_plan']['revision']
     preferences = cfg['preferences']
+    if job['kind'] == 'historical' and job.get('request', {}).get('history_days') is not None:
+        preferences['history_days'] = job['request']['history_days']
     previous_report = store.report(job['report_date']) if job['kind'] == 'daily' and job.get('request', {}).get('refresh') else None
     if 'incremental' not in state:
         previous_plan = (previous_report or {}).get('manifest', {}).get('research_plan_revision', 0)
@@ -166,10 +170,10 @@ def run(store, job, owner):
     state.setdefault('window_start', (datetime.fromisoformat(state['window_end']) - timedelta(days=days)).isoformat())
     checkpoints = store.checkpoint_map()
     plan_prefix = f"plan:{state.get('research_plan_revision')}|" if state.get('research_plan_revision') else ''
-    prefix = plan_prefix + ('historical|' if job['kind'] == 'historical' else '')
+    prefix = plan_prefix + (f"historical:{state['history_scan_id']}|" if job['kind'] == 'historical' else '')
     cfg['checkpoints'] = {key.removeprefix(prefix): value for key, value in checkpoints.items()
                           if key.startswith(prefix) and (bool(plan_prefix) or not key.startswith('plan:'))
-                          and (job['kind'] == 'historical' or not key.removeprefix(prefix).startswith('historical|'))}
+                          and (job['kind'] == 'historical' or not key.removeprefix(prefix).startswith(('historical|', 'historical:')))}
     try:
         if 'prompt_bindings' not in state:
             state['prompt_bindings'] = prompt_templates.snapshot_bindings(store)
@@ -320,18 +324,7 @@ def run(store, job, owner):
         report = archive(store, refreshed_job, papers, collection.get('coverage', []), state['readings'])
         stage('归档完成')
         store.finish(jid, report['status'], counts={**report['summary'], **({'incremental_new': len(changed_papers)} if state['incremental'] else {})}, owner=owner)
-        # Initial history indexing is a bounded separate job, triggered by the first
-        # successful user-generated daily report, never by server startup or a timer.
-        arxiv_ok = any(c.get('source', '').lower() == 'arxiv' and c['status'] in ('success', 'empty', 'truncated') for c in collection.get('coverage', []))
-        if arxiv_ok and preferences.get('initialize_history', True) and not store.job(jid)['cancel_requested']:
-            with store.connect() as db:
-                initialized = db.execute("SELECT id FROM jobs WHERE idempotency_key='bootstrap-history-90-v1'").fetchone()
-            if not initialized:
-                try:
-                    store.create_job({'report_date': job['report_date'], 'kind': 'historical', 'paper_id': None,
-                                      'refresh': True, 'idempotency_key': 'bootstrap-history-90-v1'})
-                except Exception as exc:
-                    emit('历史初始化未排队，日报已完成；可手动补检索', {'error': str(exc)[:300]})
+        # Backfills are explicit, independent user tasks; daily completion never queues one.
     except Cancelled:
         store.finish(jid, 'cancelled', '用户取消，已完成的阶段与缓存保留', owner=owner)
     except Exception as exc:

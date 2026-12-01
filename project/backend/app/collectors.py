@@ -264,7 +264,7 @@ def classify(paper: dict) -> dict:
         for tag in taxonomy.get(axis, []):
             if not tag.get("aliases") or (axis == "method" and tag.get("parent") == "decision_principle"):
                 continue
-            hits = [term for term in tag["aliases"] if re.search(r"(?<![a-z0-9])" + re.escape(term.lower()) + r"(?![a-z0-9])", text)]
+            hits = [term for term in tag["aliases"] if term.lower() in text and re.search(r"(?<![a-z0-9])" + re.escape(term.lower()) + r"(?![a-z0-9])", text)]
             if not hits:
                 continue
             if tag["id"] == "audiovisual_streaming" and not (audio and video and streaming):
@@ -645,7 +645,8 @@ def _discover_pages(venue: dict, soup: BeautifulSoup, root_url: str, current_yea
 
 
 def _openreview(config: dict, venue: dict, since: str, until: str, http: SourceHTTP, cancelled, emit) -> tuple[list, dict]:
-    cov = _coverage("ICLR", "official_registry", since, until)
+    deadline = time.monotonic() + int(config['preferences'].get('conference_scan_seconds', 60))
+    cov = _coverage("ICLR", "official_registry", since, until, range_kind='conference_editions')
     text, root_meta = http.get(venue["root"], ttl=86400)
     root_data = json.loads(text)
     cov["records"].append(root_meta)
@@ -666,45 +667,8 @@ def _openreview(config: dict, venue: dict, since: str, until: str, http: SourceH
         years = sorted({int(y) for y in ids if int(y) <= _date(until).year}, reverse=True)
     if not years:
         raise ValueError("ICLR 父组可访问，但未发现可核验年度 Conference 组；未把页面存在视为录用")
-    year = years[0]
-    group_id = f"ICLR.cc/{year}/Conference"
-    group_text, group_meta = http.get("https://api2.openreview.net/groups", {"id": group_id}, ttl=86400)
-    group = json.loads(group_text).get("groups", [])
-    if not group:
-        raise ValueError("已发现 ICLR 年度组但组详情不可读")
-    content = group[0].get("content", {})
-    def value(key):
-        v = content.get(key)
-        return v.get("value") if isinstance(v, dict) else v
-    # API v2 documentation: accepted submissions use the verified original venue
-    # id; under-review records instead use submission_venue_id.
-    accepted_id = value("venue_id") or value("accepted_venue_id") or group[0]["id"]
-    if not group[0].get("domain"):
-        raise ValueError("该年度 ICLR 组不是 API v2；需单独的 API v1 决策核验，不能套用v2语义")
-    page_size = min(100, max(10, int(config["preferences"].get("conference_candidate_limit", 60))))
-    offset = int(config.get("checkpoints", {}).get("ICLR|official_registry", {}).get("next_cursor") or 0)
-    text, meta = http.get("https://api2.openreview.net/notes", {"content.venueid": accepted_id, "limit": page_size, "offset": offset}, ttl=86400)
-    data = json.loads(text)
-    cov["records"].extend([group_meta, meta])
-    papers = []
-    for note in data.get("notes", []):
-        _cancel(cancelled)
-        nc = note.get("content", {})
-        def nv(key, default=""):
-            v = nc.get(key, default)
-            return v.get("value", default) if isinstance(v, dict) else v
-        venue_value = nv("venue", "")
-        # A confirmed accepted venue ID is required independently of title matching.
-        if nv("venueid") != accepted_id or re.search(r"submitted|submission|withdraw|reject", str(venue_value), re.I):
-            continue
-        paper = {"title": _clean(nv("title")), "authors": nv("authors", []), "abstract": _clean(nv("abstract")), "published": None, "updated": datetime.fromtimestamp(note.get("tmdate", note.get("mdate", 0)) / 1000, timezone.utc).isoformat() if note.get("tmdate") or note.get("mdate") else None, "url": f"https://openreview.net/forum?id={note['id']}", "pdf_url": urljoin("https://openreview.net", nv("pdf")) if nv("pdf") else None, "arxiv_id": None, "version": note.get("tmdate"), "doi": None, "submitted_at": datetime.fromtimestamp(note["cdate"] / 1000, timezone.utc).isoformat() if note.get("cdate") else None, "submission_source": "openreview", "keywords": nv("keywords", []), "venue": "ICLR", "venue_year": year, "venue_status": "officially_accepted", "track": "main", "presentation": "oral" if "oral" in str(venue_value).lower() else "spotlight" if "spotlight" in str(venue_value).lower() else "poster" if "poster" in str(venue_value).lower() else None, "source": "ICLR", "source_ids": {"openreview": note["id"]}, "source_record": meta, "evidence": [_evidence(f"https://openreview.net/forum?id={note['id']}", "OpenReview content.venueid and content.venue", f"venueid={accepted_id}; venue={venue_value}", "官方公开录用组中的记录；不从投稿页面推断录用", "official_acceptance")]}
-        if classify(paper)["relevance"]["score"] >= int(config["preferences"].get("min_relevance", 25)):
-            papers.append(paper)
-    total = int(data.get("count", len(data.get("notes", []))))
-    cov.update(status="truncated" if total > offset + page_size else "success" if papers else "empty", count=len(papers), total_results=total, year=year, venue_id=accepted_id, next_cursor=offset + page_size if total > offset + page_size else None)
-    if total > offset + page_size:
-        cov["error"] = "OpenReview 公开组已接入，当前只处理分页预算内候选；剩余需要继续分页"
-    return papers, cov
+    from .conference_scan import scan_openreview
+    return scan_openreview(config, years, http, cov, cancelled, deadline)
 
 
 def _collect_conferences(config: dict, since: str, until: str, http: SourceHTTP, emit, cancelled) -> tuple[list, list]:
@@ -713,7 +677,7 @@ def _collect_conferences(config: dict, since: str, until: str, http: SourceHTTP,
     for venue in cfg.get("venues", []):
         _cancel(cancelled)
         name, parser = venue["id"], venue["parser"]
-        cov = _coverage(name, "official_registry", since, until, root=venue["root"])
+        cov = _coverage(name, "official_registry", since, until, root=venue["root"], range_kind="conference_editions")
         if not cfg.get("enabled", True) or not venue.get("enabled", True):
             coverage.append({**cov, "status": "unconfigured", "enabled": False, "error": "来源已禁用"})
             continue
@@ -723,72 +687,9 @@ def _collect_conferences(config: dict, since: str, until: str, http: SourceHTTP,
                 papers.extend(batch)
                 coverage.append(cov)
                 continue
-            text, root_meta = http.get(venue["root"], ttl=86400)
-            soup = BeautifulSoup(text, "html.parser")
-            pages = _discover_pages(venue, soup, root_meta["final_url"], _date(until).year, int(prefs.get("conference_year_limit", 1)))
-            cov["records"].append(root_meta)
-            cov["discovered_entries"] = pages
-            if not pages:
-                raise ValueError(f"{name} 官方目录可访问，但当前解析器未发现年度论文集入口；未拼接假年度URL")
-            links = []
-            checkpoint = config.get("checkpoints", {}).get(f"{name}|official_registry", {})
-            cursor = checkpoint.get("next_cursor")
-            page_offset = int(cursor.get("page_offset", 0)) if isinstance(cursor, dict) else 0
-            start = int(cursor.get("detail_offset", 0)) if isinstance(cursor, dict) else int(cursor or 0)
-            # Recover safely if the official directory has changed since a pending cursor.
-            if page_offset >= len(pages):
-                page_offset, start = 0, 0
-            # AAAI can expose many thematic issues: bound calls, preserve unprocessed entries.
-            page_limit = 3 if parser == "aaai" else 4
-            for page in pages[page_offset:page_offset + page_limit]:
-                _cancel(cancelled)
-                if page.get("inline"):
-                    listing_soup = soup
-                else:
-                    listing, listing_meta = http.get(page["url"], ttl=86400)
-                    cov["records"].append(listing_meta)
-                    listing_soup = BeautifulSoup(listing, "html.parser")
-                    if parser == "cvf":
-                        all_link = next((a for a in listing_soup.select("a[href]") if "day=all" in a["href"]), None)
-                        if all_link:
-                            all_url = urljoin(page["url"], all_link["href"])
-                            listing, listing_meta = http.get(all_url, ttl=86400)
-                            cov["records"].append(listing_meta)
-                            listing_soup = BeautifulSoup(listing, "html.parser")
-                current = _candidate_links(listing_soup, page["url"], parser, page["year"])
-                for item in current:
-                    if page["track"] == "findings":
-                        item["track"] = "findings"
-                links.extend(x for x in current if x['track'] in venue.get('tracks', ['main']))
-            links = list({x["url"]: x for x in links}.values())
-            if not links:
-                raise ValueError(f"{name} 年度入口可访问，但未解析到论文详情链接；需更新解析器")
-            relevant = [x for x in links if classify({"title": x["title"], "abstract": ""})["relevance"]["score"] >= int(prefs.get("min_relevance", 25))]
-            relevant.sort(key=lambda p: classify(p)["relevance"]["score"], reverse=True)
-            limit = min(15, max(1, int(prefs.get("conference_detail_limit", 3))))
-            detail_errors = []
-            for item in relevant[start:start + limit]:
-                _cancel(cancelled)
-                try:
-                    detail, detail_meta = http.get(item["url"], ttl=86400)
-                    paper = _parse_official_detail(detail, item["url"], name, item["year"], item["track"], detail_meta, item["title"])
-                    if paper.get("title"):
-                        papers.append(paper)
-                except InterruptedError:
-                    raise
-                except Exception as exc:
-                    detail_errors.append({"url": item["url"], "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
-            more_details = start + limit < len(relevant)
-            more_pages = page_offset + page_limit < len(pages)
-            more = more_details or more_pages
-            next_cursor = ({"page_offset": page_offset, "detail_offset": start + limit} if more_details else {"page_offset": page_offset + page_limit, "detail_offset": 0} if more_pages else None)
-            cov.update(status="truncated" if more or detail_errors else "success" if relevant else "empty", count=len(relevant[start:start + limit]) - len(detail_errors), total_results=len(links), relevant_candidates=len(relevant), next_cursor=next_cursor, detail_errors=detail_errors, year=pages[0]["year"], page_offset=page_offset, page_count=min(page_limit, len(pages) - page_offset), coverage_scope="latest discovered official proceedings; title rules then bounded metadata details, not exhaustive")
-            if more:
-                cov["error"] = "官方目录与论文详情已真实接入，详情/issue预算不足；未处理项保留待续游标"
-            if detail_errors:
-                cov["error"] = f"{len(detail_errors)} 个详情失败；不推进成功水位"
-                cov["next_cursor"] = {"page_offset": page_offset, "detail_offset": start}
-            emit(f"{name}：官方目录 {len(links)} 篇，相关标题候选 {len(relevant)}，本次核验 {cov['count']} 篇", {"source": name, "count": cov["count"], "year": cov["year"], "status": cov["status"]})
+            from .conference_scan import scan_html
+            batch, cov = scan_html(config, venue, until, http, cov, cancelled, emit)
+            papers.extend(batch)
         except InterruptedError:
             raise
         except Exception as exc:
@@ -801,11 +702,12 @@ def _collect_conferences(config: dict, since: str, until: str, http: SourceHTTP,
 def collect(config: dict, since: str, until: str, cache_dir: Path, emit=lambda message, data: None, cancelled=lambda: False, historical: bool = False) -> dict:
     config = _config(config)
     http = SourceHTTP(Path(cache_dir), config["preferences"], cancelled)
-    all_papers, all_coverage = _collect_arxiv(config, since, until, http, emit, cancelled)
-    papers, coverage, repositories = _collect_github(config, since, until, http, emit, cancelled)
+    conference_http = SourceHTTP(Path(cache_dir), {**config['preferences'], 'http_timeout': min(12, int(config['preferences'].get('http_timeout', 25))), 'http_retries': 0}, cancelled)
+    all_papers, all_coverage = _collect_conferences(config, since, until, conference_http, emit, cancelled)
+    papers, coverage = _collect_arxiv(config, since, until, http, emit, cancelled)
     all_papers.extend(papers)
     all_coverage.extend(coverage)
-    papers, coverage = _collect_conferences(config, since, until, http, emit, cancelled)
+    papers, coverage, repositories = _collect_github(config, since, until, http, emit, cancelled)
     all_papers.extend(papers)
     all_coverage.extend(coverage)
     if historical and config["sources"].get("arxiv", {}).get("enabled", True):

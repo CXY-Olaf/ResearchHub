@@ -1,5 +1,9 @@
 import type { Report, Work } from './types'
 
+export function coarseReportHref(proof: Record<string, any>) {
+  return proof.report_kind === 'historical' ? `#history/${encodeURIComponent(proof.job_id)}` : `#archive?date=${proof.report_date}&revision=${encodeURIComponent('rev_' + String(proof.job_id).replace(/^job_/, ''))}`
+}
+
 export function coarseReviewGroups(report: Report) {
   const saved = Array.isArray(report.reviewed_items) ? report.reviewed_items : Array.isArray(report.items) ? report.items : []
   const byId = new Map<string, Work>(saved.map((paper: Work) => [paper.id, paper]))

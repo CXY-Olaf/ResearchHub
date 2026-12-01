@@ -123,20 +123,21 @@ def _review_label(paper, recommended):
 
 def render_tex(report, template, taxonomy=None):
     taxonomy = taxonomy or {}
+    historical = report.get('report_kind') == 'historical'
     papers, recommended_ids = _coarse_papers(report)
     summary = report.get('summary') or {}
     selection = report.get('selection') or {}
     summaries = {item.get('paper_id'): item.get('text') for item in report.get('ai_summary', {}).get('items', [])}
     body = [r'\thispagestyle{empty}', r'\vspace*{24mm}', r'{\large\color{briefaccent} ResearchHub · 研究工作台}\par',
-            r'\vspace{15mm}', r'{\Huge\bfseries 每日粗读汇报}\par', r'\vspace{8mm}',
+            r'\vspace{15mm}', r'{\Huge\bfseries ' + ('历史回查粗读汇报' if report.get('report_kind') == 'historical' else '每日粗读汇报') + r'}\par', r'\vspace{8mm}',
             r'{\Large ' + escape(report['report_date']) + r'}\par', r'\vspace{12mm}',
-            escape(f"完整粗读 {len(papers)} 篇 · 优先推荐 {len(recommended_ids)} 篇 · 新增 {summary.get('new_papers', 0)} 篇 · 更新 {summary.get('updates', 0)} 项") + r'\par',
+            escape(f"回查 {report.get('history_days', 90)} 天 · 完成粗读 {len(papers)} 篇" if historical else f"完整粗读 {len(papers)} 篇 · 优先推荐 {len(recommended_ids)} 篇 · 新增 {summary.get('new_papers', 0)} 篇 · 更新 {summary.get('updates', 0)} 项") + r'\par',
             r'\vfill', r'\textbf{本次粗读说明}\par']
-    if selection.get('target'):
+    if selection.get('target') and not historical:
         body.append(escape(f"优先推荐上限 {selection['target']} 篇，实际推荐 {len(recommended_ids)} 篇；完整粗读保留 {len(papers)} 篇。") + r'\par')
-    if isinstance(report.get('reviewed_items'), list):
+    if isinstance(report.get('reviewed_items'), list) and not historical:
         body.append(r'{\small 日期、推荐数量与来源比例用于选择优先推荐；本 PDF 保留完整粗读条目。}\par')
-    visible_reasons = selection.get('reasons', [])[:4]
+    visible_reasons = [] if historical else selection.get('reasons', [])[:4]
     for reason in visible_reasons:
         body.append(r'{\small ' + escape(reason) + r'}\par')
     incomplete = sum(c.get('status') not in ('success', 'empty', 'disabled') for c in report.get('coverage', []))

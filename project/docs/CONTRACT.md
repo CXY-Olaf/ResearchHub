@@ -117,11 +117,17 @@ migrations.apply_migrations读取schema_migrations，只执行未记录的编号
 
 ## 完整粗读与正式库准入
 
+官方会议范围独立于arXiv/GitHub的日期窗口。conference_year_limit默认3（届数，含双年会），conference_scan_seconds默认60秒/来源；conference_detail_limit默认0表示不设篇数限制，不再硬截为3/15篇。HTML论文集以scope指纹+page_offset/detail_offset续查，标题弱匹配也可进入摘要获取；来源错误保留已取得资料并停在失败位置。OpenReview按已发现的年度录用组连续翻页，API v2来源身份与录用检查不降级。覆盖记录range_kind=conference_editions及edition_years，时长耗尽只标待续，不宣称穷尽。
+
+GET /api/task-history增加history_days、report_revision、reviewed_count；GET /api/jobs/{id}增加coarse_report轻量链接。独立#tasks恢复主导航，旧#papers?tab=tasks兼容跳转并保留job参数。historical任务结果由GET /api/history-reports/{job_id}按任务读取，配套export/open-folder/DELETE仅作用于这次结果；#history/{job_id}独立呈现。历史结果不参与日报latest、日期归档列表、日报修订列表或按日删除；daily完成不再自动排回查。任务请求可单独提供history_days，参与幂等校验，同一天不同请求均可执行，仍共享单任务运行队列。
+
+独立回查的来源游标命名空间为plan:{revision}|historical:{history_scan_id}|source|query；新建任务获得新history_scan_id，不继承另一次回查的未完游标或日期窗口。“继续/重试”保留history_scan_id与冻结窗口，并在已有结果时创建新的任务结果，旧结果不变。
+
 Report增加reviewed_items完整粗读快照、reviewed_count及summary.reviewed_count。items仍是优先推荐子集，受近期事件、来源比例和report_limit控制；reviewed_items包含合格的旧文与复查，不受这些展示条件裁剪。JSON/Markdown/PDF和页面均用同一完整快照，旧schema缺字段时只使用其原items，不拼接之后的数据库版本。
 
 采集合并使用Store.upsert_paper(..., candidate=True)，新记录payload.library_state=candidate，列表/搜索/全选/过滤器/status计数排除候选。已在正式库的论文不会被降级；admit_papers(ids,job_id,owner,db=...)在归档写事务内把完整粗读论文标记为reviewed，添加coarse_review来源，不制造内容版本或覆盖用户笔记。历史补检先持久化粗读ID与检查点，再准入。
 
-启用screen/classify时，准入要求已校验的screen.overview及classify.tags，只有原始摘要或规则标签不计完成。按report_limit挑选并以MAX_PAPERS分批，持久化每批结果且共享任务调用预算；刷新会重新处理未完成的未变化候选。selection.pending_review_count仅计本轮选择但未完成的论文。admit_papers硬性检查本任务已保存的reports.reviewed_items包含全部待入库ID，缺失则整批拒绝；daily和historical均先归档再入库。旧库启动时执行一次来源核对，不符合要求的移回候选，不删笔记、精读、文件或内容版本；回收站不变。
+启用screen/classify时，准入要求已校验的screen.overview及classify.tags，只有原始摘要或规则标签不计完成。按report_limit挑选并以MAX_PAPERS分批，持久化每批结果且共享任务调用预算；刷新会重新处理未完成的未变化候选。selection.pending_review_count仅计本轮选择但未完成的论文。admit_papers硬性检查本任务已保存的reports.reviewed_items包含全部待入库ID，缺失则整批拒绝；daily和historical均先保存各自结果再入库，coarse_review.report_kind区分来源。旧库启动时执行一次来源核对，不符合要求的移回候选，不删笔记、精读、文件或内容版本；回收站不变。
 
 POST /api/reports/{today}/reconcile-library对当前正式库建立新的粗读修订，仅使用已有资料，不发网络/模型请求。内容指纹幂等，保留旧修订，活动任务返回409，历史日期不能拼入未来库状态。索引接口只返回reviewed_count而不发送reviewed_items全集。
 

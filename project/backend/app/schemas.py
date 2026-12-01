@@ -17,6 +17,7 @@ class JobRequest(BaseModel):
     document_kind: Literal['explanation', 'translation', 'slides'] | None = None
     document_template_id: str | None = Field(default=None, max_length=100)
     document_template_version: int | None = Field(default=None, ge=1)
+    history_days: int | None = Field(default=None, ge=7, le=365, strict=True)
 
 
 class AnnotationRequest(BaseModel):

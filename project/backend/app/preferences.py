@@ -6,6 +6,7 @@ BUDGET_RANGES = {
     'deep_read_limit': (0, 8), 'max_model_calls': (0, 16),
     'max_job_seconds': (30, 7200), 'report_limit': (1, None),
     'github_max_pages': (1, 5), 'github_page_size': (1, 100),
+    'conference_year_limit': (1, 20), 'conference_scan_seconds': (15, 600),
 }
 
 DAILY_DEFAULTS = {'report_limit': 23, 'deep_read_limit': 2}

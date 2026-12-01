@@ -21,11 +21,13 @@ RECORDS = """WITH records AS (
  WHEN 'daily' THEN '每日报告' WHEN 'historical' THEN '历史检索' WHEN 'reading' THEN '重点精读'
  WHEN 'planning' THEN '研究方案建议' WHEN 'document' THEN '论文文档' ELSE '任务' END) AS title,
  COALESCE(h.notes,'') AS notes,COALESCE(h.revision,0) AS revision,h.deleted_at,
- j.created_at,COALESCE(h.updated_at,j.updated_at) AS updated_at,j.started_at,j.finished_at,j.error
- FROM jobs j LEFT JOIN task_history h ON h.job_id=j.id WHERE h.purged_at IS NULL
+ j.created_at,COALESCE(h.updated_at,j.updated_at) AS updated_at,j.started_at,j.finished_at,j.error,
+ json_extract(j.checkpoint,'$.preferences.history_days') AS history_days,r.revision_id AS report_revision,
+ COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.items')) AS reviewed_count
+ FROM jobs j LEFT JOIN task_history h ON h.job_id=j.id LEFT JOIN reports r ON r.job_id=j.id WHERE h.purged_at IS NULL
  UNION ALL
  SELECT id,'manual',record_date,'manual','note','手动记录',title,notes,revision,deleted_at,
- created_at,updated_at,NULL,NULL,NULL FROM task_journal
+ created_at,updated_at,NULL,NULL,NULL,NULL,NULL,NULL FROM task_journal
 ) """
 
 

@@ -50,6 +50,16 @@ def test_incremental_window_and_pending_cursor_do_not_skip_old_results():
 ATOM_EMPTY = '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:o="http://a9.com/-/spec/opensearch/1.1/"><o:totalResults>0</o:totalResults></feed>'
 
 
+def test_cvf_findings_directory_and_mixed_listing_keep_distinct_tracks():
+    root = BeautifulSoup('<a href="/CVPR2026">CVPR 2026</a><a href="/CVPR2026F">CVPR 2026 Findings</a>', 'html.parser')
+    venue = {'id': 'CVPR', 'parser': 'cvf', 'tracks': ['main', 'findings']}
+    pages = c._discover_pages(venue, root, 'https://openaccess.thecvf.com/', 2026, 1)
+    assert {p['track'] for p in pages} == {'main', 'findings'}
+    listing = BeautifulSoup('<a href="/content/CVPR2026F/html/A_Synthetic_Findings_paper.html">Synthetic streaming video Findings paper</a>', 'html.parser')
+    papers = c._candidate_links(listing, 'https://openaccess.thecvf.com/', 'cvf', 2026)
+    assert papers[0]['track'] == 'findings'
+
+
 def test_arxiv_no_results_permission_and_truncation_are_distinct():
     cfg = c._config()
     cfg["queries"]["clusters"] = cfg["queries"]["clusters"][:1]

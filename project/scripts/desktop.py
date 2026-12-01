@@ -54,6 +54,15 @@ def ready(info):
         return False
 
 
+def open_ui(url, root, browser=False):
+    """Own the default UI window so quitting can close it reliably."""
+    if not browser:
+        from backend.app.desktop_window import open_window
+        return open_window(url, root)
+    webbrowser.open_new_tab(url)
+    return 'browser'
+
+
 def lock_file(path):
     import msvcrt
     handle = path.open('a+b')
@@ -73,7 +82,7 @@ def lock_file(path):
 def run(args):
     from backend.app.settings import DATA, atomic_json
     from backend.app.desktop_control import read_command
-    from backend.app.desktop_window import open_window, close_window
+    from backend.app.desktop_window import close_window
     DATA.mkdir(parents=True, exist_ok=True)
     runtime = DATA / 'desktop-runtime.json'
     handle = lock_file(DATA / 'desktop.lock')
@@ -83,7 +92,7 @@ def run(args):
                 info = json.loads(runtime.read_text(encoding='utf-8'))
                 if ready(info):
                     if not args.no_browser:
-                        open_window(info['url'], DATA)
+                        open_ui(info['url'], DATA, args.browser)
                     return
             except (OSError, ValueError):
                 pass
@@ -114,7 +123,7 @@ def run(args):
             time.sleep(.3)
         atomic_json(runtime, info)
         if not args.no_browser:
-            open_window(info['url'], DATA)
+            open_ui(info['url'], DATA, args.browser)
         until = time.monotonic() + args.smoke_seconds if args.smoke_seconds else None
         while until is None or time.monotonic() < until:
             requested_action = read_command(DATA, info['instance'], control_token)
@@ -141,7 +150,8 @@ def run(args):
     if requested_action == 'quit':
         close_window(DATA)
     if requested_action == 'restart':
-        subprocess.Popen(command + ['--port', str(port), '--no-browser'], env={**env, 'PYINSTALLER_RESET_ENVIRONMENT': '1'},
+        relaunch = command + ['--port', str(port), '--no-browser'] + (['--browser'] if args.browser else [])
+        subprocess.Popen(relaunch, env={**env, 'PYINSTALLER_RESET_ENVIRONMENT': '1'},
                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
 
@@ -152,6 +162,9 @@ def main():
     parser.add_argument('--child', choices=['api', 'worker'])
     parser.add_argument('--port', type=int, default=NETWORK['web_port'])
     parser.add_argument('--no-browser', action='store_true')
+    ui_mode = parser.add_mutually_exclusive_group()
+    ui_mode.add_argument('--browser', action='store_true', help='在系统浏览器打开；退出后浏览器可能要求手动关闭标签页')
+    ui_mode.add_argument('--app-window', action='store_true', help='使用独立应用窗口（默认），退出时自动关闭')
     parser.add_argument('--smoke-seconds', type=int, default=0)
     args = parser.parse_args()
     if args.child:

@@ -33,12 +33,13 @@ config 使用 YAML，config 加载后原样传入 dict：`{sources:..., queries:
 - Report：`schema_version,id,report_date,revision_id,status,created_at,job_id,summary:{new_papers,updates,deep_reads,deferred,total},highlights:string[],items:Work[],readings:Reading[],coverage:Coverage[],gaps:string[],markdown,manifest:dict`
 - `GET /api/reports/{date}/revisions` → `{items:[{revision_id,created_at,status,summary}]}`
 - `GET /api/reports/{date}/export?format=markdown|json|manifest&revision=...` 下载
-- `GET /api/papers?q=&domain=a,b&task=a,b&method=a,b&reading_status=&venue=&source=&year=&track=&openness=&input=&output=&duplex=&runtime_av_only=&capability=&page=1&page_size=20` → `{items:Work[],total,page,page_size}`；同轴 OR 跨轴 AND。
+- `GET /api/papers?q=&domain=a,b&task=a,b&method=a,b&reading_status=&venue=&source=&year=&track=&openness=&input=&output=&duplex=&runtime_av_only=&capability=&untagged=&page=1&page_size=20` → `{items:Work[],total,page,page_size}`；同轴 OR 跨轴 AND；`untagged=true` 只返回三个标签轴都为空（人工标签优先）的论文。
 - Work 额外字段：`id,tags:{domain,task,method},relevance,capabilities,resources,reading_level,annotation:{reading_status,notes,manual_tags},readings:Reading[],evidence:[],versions:[]`（详情字段可只在详情返回）。
 - `GET /api/papers/{id}` → Work
 - `PATCH /api/papers/{id}/annotation` body `{reading_status?,notes?,manual_tags?:{domain:[],task:[],method:[]}}` → Work；reading_status 为 unread/read/favorite/irrelevant/later。
 - `POST /api/papers/{id}/read` body `{idempotency_key}` → `{job_id,job,reused}`
 - `GET /api/taxonomy` → `{version,domain:Tag[],task:Tag[],method:Tag[]}`；Tag `{id,name,aliases,definition,...}`
+- `GET /api/paper-filters?trash=false` → `{sources,years,venues,tags:{domain,task,method},groups:{domain,task,method},total,untagged}`；`tags` 为粗读标签计数（人工标签优先），`groups.method` 按顶层方法族聚合，`untagged` 为三轴都为空的论文数。
 - `GET /api/sources` → `{items:Coverage[],registry:dict}`
 - `GET /api/settings` → `{preferences,ranges,model,sources,queries,saved_views}`，无 secret。
 - `PATCH /api/settings` body `{preferences?:dict,saved_views?:list}` → 同 GET。禁止从设置改变密钥、URL 或执行命令。

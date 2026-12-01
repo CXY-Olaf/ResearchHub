@@ -48,6 +48,7 @@ def test_reopening_app_ignores_existing_document_windows_in_same_browser(tmp_pat
     atomic_json(tmp_path/window.STATE,previous)
     spawned=[];tagged=[]
     monkeypatch.setattr(window,'_browser',lambda:browser)
+    monkeypatch.setattr(window,'_profile_pids',lambda *_:[200])
     monkeypatch.setattr(window,'_window_pid',lambda _:None)
     monkeypatch.setattr(window,'_identity',lambda pid:identity if pid==200 else None)
     # Window 111 is another paper the user has open. Only 222 appears after
@@ -62,3 +63,22 @@ def test_reopening_app_ignores_existing_document_windows_in_same_browser(tmp_pat
     atomic_json(tmp_path/window.STATE,record)
     monkeypatch.setattr(window,'_window_pid',lambda _: (_ for _ in ()).throw(AssertionError('must reject foreign profile first')))
     assert not window.close_window(tmp_path)
+
+
+def test_existing_profile_without_window_record_tracks_only_the_new_window(tmp_path, monkeypatch):
+    browser = tmp_path/'msedge.exe'; browser.touch()
+    identity = {'created':123456, 'image':str(browser.resolve()).casefold()}
+    spawned = []; tagged = []
+    monkeypatch.setattr(window, '_browser', lambda: browser)
+    monkeypatch.setattr(window, '_profile_pids', lambda *_: [200], raising=False)
+    monkeypatch.setattr(window, '_identity', lambda pid: identity if pid == 200 else None)
+    monkeypatch.setattr(window, '_windows', lambda pid: ([111,222] if spawned else [111]) if pid == 200 else [])
+    monkeypatch.setattr(window.subprocess, 'Popen', lambda *a,**k: (spawned.append(a),SimpleNamespace(pid=300))[-1])
+    monkeypatch.setattr(window, '_tag', lambda hwnd,tag: (tagged.append(hwnd),True)[-1])
+    # Browser 200 already owns this isolated profile; the delegate process exits.
+    monkeypatch.setattr(window.time, 'sleep', lambda *_: None)
+    ticks = iter([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18])
+    monkeypatch.setattr(window.time, 'monotonic', lambda: next(ticks, 100))
+    assert window.open_window('http://127.0.0.1:5201', tmp_path) == 'app'
+    assert tagged == [222]
+    assert window._read(tmp_path)['hwnd'] == 222

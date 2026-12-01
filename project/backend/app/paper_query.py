@@ -21,6 +21,40 @@ def _array(path, document='p.payload'):
             f"WHEN 'text' THEN json_array(json_extract({document},'{path}')) ELSE '[]' END")
 
 
+def _effective_tags(axis):
+    """Manual tags override automatic coarse tags for one controlled axis."""
+    return (f"CASE WHEN json_type(a.payload,'$.manual_tags.{axis}') IS NOT NULL "
+            f"THEN COALESCE(json_extract(a.payload,'$.manual_tags.{axis}'),'[]') "
+            f"ELSE COALESCE(json_extract(p.payload,'$.tags.{axis}'),'[]') END")
+
+
+def _parsed_tags(value):
+    try:
+        tags = json.loads(value) if value else []
+    except (TypeError, ValueError):
+        return set()
+    if not isinstance(tags, list):
+        return set()
+    return {str(tag) for tag in tags if isinstance(tag, str) and tag}
+
+
+def _root_map(taxonomy):
+    """Map every tag to its top-level group; method tags can be nested."""
+    result = {}
+    for axis in ('domain', 'task', 'method'):
+        items = {tag['id']: tag for tag in (taxonomy or {}).get(axis, [])
+                 if isinstance(tag, dict) and tag.get('id')}
+        for tag_id in items:
+            current, seen = tag_id, set()
+            while (current in items and current not in seen
+                   and isinstance(items[current].get('parent'), str)
+                   and items[current]['parent'] in items):
+                seen.add(current)
+                current = items[current]['parent']
+            result[(axis, tag_id)] = current
+    return result
+
+
 def _reading_level():
     # JSON only extracts the level, never materializes full review text in Python.
     # IS (rather than =) also preserves None-version equality in Store.paper.
@@ -33,17 +67,48 @@ def _reading_level():
             "json_extract(p.payload,'$.reading_level'),'abstract_screened')")
 
 
-def filter_options(store, trash=False):
+def filter_options(store, trash=False, taxonomy=None):
     """Offer values actually present in this library, without decoding full papers."""
     from collections import Counter
+    axes = ('domain', 'task', 'method')
+    tag_columns = ','.join(_effective_tags(axis) + f' AS {axis}_tags' for axis in axes)
     with store.connect() as db:
-        rows = db.execute("SELECT json_extract(p.payload,'$.source') AS source,substr(json_extract(p.payload,'$.published'),1,4) AS year,json_extract(p.payload,'$.venue') AS venue FROM papers p WHERE " +
-                          ('' if trash else 'NOT ') + 'EXISTS(SELECT 1 FROM paper_trash t WHERE t.paper_id=p.id)').fetchall()
+        rows = db.execute(
+            "SELECT json_extract(p.payload,'$.source') AS source,"
+            "substr(json_extract(p.payload,'$.published'),1,4) AS year,"
+            "json_extract(p.payload,'$.venue') AS venue," + tag_columns +
+            " FROM papers p LEFT JOIN annotations a ON a.paper_id=p.id WHERE " +
+            ('' if trash else 'NOT ') + 'EXISTS(SELECT 1 FROM paper_trash t WHERE t.paper_id=p.id)').fetchall()
     result = {}
     for field, name in (('source', 'sources'), ('year', 'years'), ('venue', 'venues')):
         values = Counter(row[field] for row in rows if isinstance(row[field], str) and row[field].strip()
                          and (field != 'year' or re.fullmatch(r'\d{4}', row[field])))
         result[name] = [{'value': value, 'count': values[value]} for value in sorted(values, reverse=field == 'year')]
+    # Coarse-reading tags are the library's classification vocabulary. Counts
+    # use the same manual-override precedence as the paper filters.
+    tag_counts = {axis: Counter() for axis in axes}
+    group_counts = {axis: Counter() for axis in axes}
+    roots = _root_map(taxonomy)
+    untagged = 0
+    for row in rows:
+        paper_values = {}
+        for axis in axes:
+            values = _parsed_tags(row[axis + '_tags'])
+            paper_values[axis] = values
+            tag_counts[axis].update(values)
+        if not any(paper_values.values()):
+            untagged += 1
+        for axis, values in paper_values.items():
+            if values:
+                group_counts[axis].update({roots.get((axis, value), value) for value in values})
+    result['total'] = len(rows)
+    result['untagged'] = untagged
+    result['tags'] = {axis: [{'value': value, 'count': count} for value, count in
+                              sorted(tag_counts[axis].items(), key=lambda item: (-item[1], item[0]))]
+                      for axis in axes}
+    result['groups'] = {axis: [{'value': value, 'count': count} for value, count in
+                                sorted(group_counts[axis].items(), key=lambda item: (-item[1], item[0]))]
+                        for axis in axes}
     return result
 
 
@@ -92,10 +157,11 @@ def query_papers(store, filters: dict, taxonomy: dict) -> dict:
             selected['method'] = expanded
     for axis, requested in selected.items():
         if requested:
-            tags = (f"CASE WHEN json_type(a.payload,'$.manual_tags.{axis}') IS NOT NULL "
-                    f"THEN COALESCE(json_extract(a.payload,'$.manual_tags.{axis}'),'[]') "
-                    f"ELSE COALESCE(json_extract(p.payload,'$.tags.{axis}'),'[]') END")
-            conditions.append(intersects(tags, requested))
+            conditions.append(intersects(_effective_tags(axis), requested))
+    if filters.get('untagged'):
+        conditions.append('(' + ' AND '.join(
+            f"(json_type({_effective_tags(axis)}) IS NULL OR json_type({_effective_tags(axis)}) <> 'array' "
+            f"OR json_array_length({_effective_tags(axis)})=0)" for axis in ('domain', 'task', 'method')) + ')')
     reading = _reading_level()
     if filters.get('reading_status'):
         requested = _split(filters['reading_status'])

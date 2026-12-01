@@ -596,7 +596,7 @@ def _candidate_links(soup: BeautifulSoup, base: str, parser: str, year: int | No
         found_year = next((int(g) for g in year_match.groups() if g), None) if year_match else year
         if year and found_year and year != found_year:
             continue
-        track = "findings" if "findings" in href.lower() else "main"
+        track = "findings" if "findings" in href.lower() or (parser == "cvf" and re.search(r"/content/(?:CVPR|ICCV)20\d{2}F/", path)) else "main"
         links.append({"title": title, "url": href, "year": found_year or year, "track": track})
     return list({x["url"]: x for x in links}.values())
 
@@ -618,10 +618,10 @@ def _discover_pages(venue: dict, soup: BeautifulSoup, root_url: str, current_yea
             parent_text = text
         year, track = None, "main"
         if parser == "cvf":
-            match = re.search(rf"/{re.escape(name)}(20\d{{2}})(?:_findings)?(?:/|$)", href)
+            match = re.search(rf"/{re.escape(name)}(20\d{{2}})(F|_findings)?(?:/|$|\?)", href)
             if match:
                 year = int(match.group(1))
-                track = "findings" if "findings" in href else "main"
+                track = "findings" if match.group(2) else "main"
         elif parser == "pmlr" and re.search(r"Proceedings of ICML (20\d{2})", parent_text):
             year = int(re.search(r"ICML (20\d{2})", parent_text).group(1))
         elif parser == "neurips":
@@ -759,7 +759,7 @@ def _collect_conferences(config: dict, since: str, until: str, http: SourceHTTP,
                 for item in current:
                     if page["track"] == "findings":
                         item["track"] = "findings"
-                links.extend(current)
+                links.extend(x for x in current if x['track'] in venue.get('tracks', ['main']))
             links = list({x["url"]: x for x in links}.values())
             if not links:
                 raise ValueError(f"{name} 年度入口可访问，但未解析到论文详情链接；需更新解析器")

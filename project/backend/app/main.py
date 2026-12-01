@@ -274,7 +274,13 @@ def retry(request: Request, jid: str):
         checkpoint = job['checkpoint']
         if job['status'] in ('partial', 'completed') and job['kind'] == 'daily':
             raise HTTPException(409, '已有归档报告；请使用“检查今日新增”创建新修订')
-        if job['kind'] == 'historical' and job['status'] in ('partial', 'completed'):
+        collected = checkpoint.get('collected') or {}
+        checks = collected.get('coverage') or []
+        empty_failed_collection = (job['kind'] in ('daily', 'historical') and job['status'] == 'failed'
+                                   and not collected.get('papers') and checks
+                                   and any(c.get('status') in ('failed', 'blocked') for c in checks)
+                                   and not any(c.get('status') in ('success', 'empty', 'truncated') for c in checks))
+        if empty_failed_collection or (job['kind'] == 'historical' and job['status'] in ('partial', 'completed')):
             # A terminal historical pass consumed its collection. Re-collect from
             # durable source cursors instead of replaying the same truncated batch.
             checkpoint = {key: value for key, value in checkpoint.items()
@@ -282,7 +288,7 @@ def retry(request: Request, jid: str):
         if job['kind'] == 'reading' and checkpoint.get('reading', {}).get('status') != 'completed':
             checkpoint.pop('reading', None)
         db.execute("UPDATE jobs SET status='queued',cancel_requested=0,owner=NULL,lease_until=NULL,error=NULL,finished_at=NULL,checkpoint=?,updated_at=? WHERE id=?", (dumps(checkpoint), now(), jid))
-    s.emit(jid, '从已完成阶段继续')
+    s.emit(jid, '来源全部失败且没有资料，重新检索；保留研究方案和模板版本' if empty_failed_collection else '从已完成阶段继续')
     return s.job(jid)
 
 
@@ -366,7 +372,8 @@ def get_taxonomy():
 @app.get('/api/papers')
 def papers(request: Request, q: str = '', domain: str = '', task: str = '', method: str = '', reading_status: str = '',
            venue: str = '', source: str = '', year: str = '', track: str = '', openness: str = '', input: str = '', output: str = '',
-           duplex: str = '', runtime_av_only: str = '', capability: str = '', trash: bool = False, selection: str = '', page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+           duplex: str = '', runtime_av_only: str = '', capability: str = '', trash: bool = False, untagged: bool = False,
+           selection: str = '', page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
     filters = {key: value for key, value in locals().items() if key != 'request'}
     try:
         return query_papers(store(request), filters, taxonomy())
@@ -376,7 +383,7 @@ def papers(request: Request, q: str = '', domain: str = '', task: str = '', meth
 
 @app.get('/api/paper-filters')
 def paper_filter_options(request: Request, trash: bool = False):
-    return filter_options(store(request), trash)
+    return filter_options(store(request), trash, taxonomy())
 
 
 

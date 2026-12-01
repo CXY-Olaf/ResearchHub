@@ -124,6 +124,24 @@ def _browser():
     return None
 
 
+def _profile_pids(browser, profile):
+    """Find an existing owner of our isolated profile after a delegate has exited."""
+    if os.name != 'nt':
+        return []
+    quoted_profile = profile.replace("'", "''")
+    quoted_name = browser.name.replace("'", "''")
+    script = (f"$profilePath='{quoted_profile}'; Get-CimInstance Win32_Process -Filter \"Name='{quoted_name}'\" | "
+              "Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($profilePath, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | "
+              "ForEach-Object { $_.ProcessId }")
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+                                capture_output=True, text=True, timeout=5,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return [int(value) for value in result.stdout.split() if value.isdigit()] if result.returncode == 0 else []
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return []
+
+
 def open_window(url, root):
     root = Path(root)
     previous = _read(root)
@@ -139,21 +157,23 @@ def open_window(url, root):
             webbrowser.open(url)
             return 'browser'
         profile = str((root / 'browser-profile').resolve())
+        profile_pids = _profile_pids(browser, profile)
         old_pid = None
-        before = set()
+        before = {hwnd for pid in profile_pids for hwnd in _windows(pid)}
         if previous and previous.get('profile') == profile and previous.get('identity') and _identity(previous.get('pid', 0)) == previous['identity']:
             old_pid = previous['pid']
-            before = set(_windows(old_pid))
+            before.update(_windows(old_pid))
         process = subprocess.Popen([str(browser), '--app=' + url, '--user-data-dir=' + profile,
                                     '--no-first-run', '--no-default-browser-check', '--disable-background-mode'],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        candidates = [process.pid]
+        candidates = list(dict.fromkeys([process.pid, *profile_pids]))
         # A still-running isolated browser can accept a new app window. Do not
         # trust a recycled process id from an older launch.
         if old_pid:
             candidates.append(old_pid)
         deadline = time.monotonic() + 8
+        refreshed_profile = False
         while time.monotonic() < deadline:
             for pid in candidates:
                 windows = [hwnd for hwnd in _windows(pid) if hwnd not in before]
@@ -163,6 +183,9 @@ def open_window(url, root):
                     if _tag(windows[0], tag):
                         atomic_json(root / STATE, {'hwnd': windows[0], 'pid': pid, 'identity': identity, 'profile': profile, 'url': url, 'tag': tag})
                         return 'app'
+            if not refreshed_profile:
+                candidates = list(dict.fromkeys([*candidates, *_profile_pids(browser, profile)]))
+                refreshed_profile = True
             time.sleep(.1)
         return 'app'
     except (OSError, ValueError, TypeError, AttributeError):

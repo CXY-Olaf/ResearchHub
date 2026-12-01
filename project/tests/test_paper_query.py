@@ -188,6 +188,29 @@ def test_filter_options_come_from_active_or_trashed_papers(store):
     assert filter_options(store, trash=True)['sources'] == [{'value':'openreview','count':1}]
 
 
+def test_filter_options_expose_coarse_tag_groups_and_untagged(store):
+    from backend.app.paper_query import filter_options
+    insert(store, 'tagged', tags={'domain': ['video'], 'task': ['perception'], 'method': ['episodic']})
+    insert(store, 'manual', tags={'domain': ['video'], 'task': ['perception'], 'method': ['episodic']})
+    annotate(store, 'manual', manual_tags={'domain': ['speech'], 'task': [], 'method': []})
+    insert(store, 'blank', tags={})
+    options = filter_options(store, taxonomy=TAXONOMY)
+    assert options['total'] == 3 and options['untagged'] == 1
+    assert {item['value']: item['count'] for item in options['tags']['domain']} == {'speech': 1, 'video': 1}
+    assert {item['value']: item['count'] for item in options['tags']['task']} == {'perception': 1}
+    assert {item['value']: item['count'] for item in options['tags']['method']} == {'episodic': 1}
+    assert options['groups']['method'] == [{'value': 'memory', 'count': 1}]
+
+
+def test_untagged_filter_uses_effective_manual_tags(store):
+    insert(store, 'tagged', tags={'domain': ['video'], 'task': [], 'method': []})
+    insert(store, 'blank', tags={})
+    insert(store, 'manual', tags={'domain': ['video'], 'task': [], 'method': ['episodic']})
+    annotate(store, 'manual', manual_tags={'domain': [], 'task': [], 'method': []})
+    assert set(ids(store, untagged=True)) == {'blank', 'manual'}
+    assert set(ids(store)) == {'tagged', 'blank', 'manual'}
+
+
 def test_reading_with_old_content_version_does_not_mark_current_paper_as_read(store):
     insert(store, 'a')
     payload = {'paper_version':'v2','paper_version_id':'a_version1','reading_level':'fulltext_read','status':'completed'}

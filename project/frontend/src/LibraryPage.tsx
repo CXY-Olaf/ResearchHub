@@ -8,13 +8,14 @@ import ConfirmAction from './ConfirmAction'
 import ReadingSelection from './ReadingSelection'
 import CoarsePaperCard from './CoarsePaperCard'
 import LibraryFilters from './LibraryFilters'
+import LibraryCategories from './LibraryCategories'
 import EmptyState from './EmptyState'
 
 type Filters = Record<string, string>
-const accepted = ['q','domain','task','method','reading_status','source','venue','year','track','openness','input','output','duplex','runtime_av_only','capability','trash','page']
+const accepted = ['q','domain','task','method','reading_status','source','venue','year','track','openness','input','output','duplex','runtime_av_only','capability','trash','untagged','page']
 const parse = (query: string): Filters => Object.fromEntries([...new URLSearchParams(query)].filter(([key]) => accepted.includes(key)))
 const axes = { domain: '领域', task: '任务', method: '方法' } as const
-const names: Obj = { source: '来源', venue: '会议', year: '年份', track: '类别', reading_status: '阅读状态', openness: '资源', input: '输入', output: '输出', duplex: '全双工', runtime_av_only: '仅音视频推理', capability: '能力' }
+const names: Obj = { source: '来源', venue: '会议', year: '年份', track: '类别', reading_status: '阅读状态', openness: '资源', input: '输入', output: '输出', duplex: '全双工', runtime_av_only: '仅音视频推理', capability: '能力', untagged: '分类' }
 
 export default function LibraryPage({ taxonomy, query, run, busy, version }: { taxonomy: Taxonomy; query: string; run: (f: () => Promise<any>, success?: string) => Promise<any>; busy: boolean; version: number }) {
   const [filters, setFilters] = useState<Filters>(() => parse(query))
@@ -36,7 +37,12 @@ export default function LibraryPage({ taxonomy, query, run, busy, version }: { t
   const chips = Object.entries(filters).filter(([key, value]) => value && !['q','trash','page'].includes(key) && !(key === 'reading_status' && ['favorite','later'].includes(value)))
   const scope = JSON.stringify(Object.entries(filters).filter(([key]) => key !== 'page').sort())
   const apply = (next: Filters) => { const params = new URLSearchParams(Object.entries(next).filter(([, value]) => Boolean(value))); window.location.hash = `papers?${params}`; setFilters(next) }
-  const change = (key: string, value: string) => apply({ ...filters, [key]: value, page: '1' })
+  const change = (key: string, value: string) => {
+    const next = { ...filters, [key]: value, page: '1' }
+    if (!['page', 'untagged'].includes(key)) next.untagged = ''
+    apply(next)
+  }
+  const toggleUntagged = () => apply({ ...filters, untagged: filters.untagged === 'true' ? '' : 'true', domain: '', task: '', method: '', page: '1' })
   const clear = () => apply({ q: filters.q || '', trash: trash ? 'true' : '', ...(['favorite','later'].includes(filters.reading_status) ? { reading_status: filters.reading_status } : {}) })
   useEffect(() => { const next = parse(query); setFilters(current => JSON.stringify(current) === JSON.stringify(next) ? current : next); setSearch(next.q || '') }, [query])
   useEffect(() => setChecked([]), [scope])
@@ -75,11 +81,12 @@ export default function LibraryPage({ taxonomy, query, run, busy, version }: { t
     change(axis, current.includes(id) ? current.join(',') : [...current, id].join(','))
     document.getElementById('library-search')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
-  const chip = (key: string, value: string) => key in axes ? value.split(',').map(id => taxonomy[key as keyof typeof axes]?.find(t => t.id === id)?.name || id).join('、') : key === 'runtime_av_only' ? '是' : key === 'source' ? ({ arxiv: 'arXiv', github: 'GitHub' } as Obj)[value] || value : label(value)
+  const chip = (key: string, value: string) => key === 'untagged' ? '未标注' : key in axes ? value.split(',').map(id => taxonomy[key as keyof typeof axes]?.find(t => t.id === id)?.name || id).join('、') : key === 'runtime_av_only' ? '是' : key === 'source' ? ({ arxiv: 'arXiv', github: 'GitHub' } as Obj)[value] || value : label(value)
   const rowAction = (event: React.MouseEvent<HTMLButtonElement>, action: () => void) => { event.currentTarget.closest('details')?.removeAttribute('open'); action() }
   return <section className="library-page">
     <p className="library-intro">先看粗读介绍和标签，找到值得深入阅读的论文，再选择精读。</p>
     <div id="library-search" className="library-searchbar"><form className="search-form" onSubmit={e => { e.preventDefault(); change('q', search.trim()) }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input aria-label="搜索论文" placeholder="搜索论文标题或摘要" value={search} onChange={e => setSearch(e.target.value)} /><button className="button" type="submit">搜索</button></form><button className={`button library-filter-toggle ${showFilters || chips.length ? 'active' : ''}`} aria-expanded={showFilters} aria-controls="library-filter-panel" onClick={() => setShowFilters(value => !value)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg>筛选论文{chips.length > 0 && <span className="filter-count">{chips.length}</span>}</button></div>
+    <LibraryCategories taxonomy={taxonomy} facets={facets} filters={filters} total={facets.total ?? data.total} onSelect={change} onClear={axis => change(axis, '')} onUntagged={toggleUntagged} />
     {showFilters && <LibraryFilters key={scope} filters={filters} taxonomy={taxonomy} facets={facets} views={views} busy={busy} onApply={draft => { apply({ ...draft, page: '1' }); setShowFilters(false) }} onClose={() => setShowFilters(false)} onSave={saveView} />}
     <div className="library-viewbar"><div className="collection-views" aria-label="论文视图">{[['','全部论文'],['favorite','收藏'],['later','稍后读']].map(([value, name]) => <button key={value} className={!trash && (['favorite','later'].includes(filters.reading_status) ? filters.reading_status : '') === value ? 'active' : ''} onClick={() => apply({ ...filters, reading_status: value, trash: '', page: '1' })}>{name}</button>)}</div><button className={`library-trash-link ${trash ? 'active' : ''}`} onClick={() => apply({ trash: trash ? '' : 'true', page: '1' })}>回收站</button></div>
     {chips.length > 0 && <div className="filter-chips library-active-filters">{chips.map(([key, value]) => <button title="移除此筛选条件" key={key} onClick={() => change(key, '')}>{axes[key as keyof typeof axes] || names[key] || key}：{chip(key, value)}<span aria-hidden="true">×</span></button>)}<button className="text-button" onClick={clear}>清空筛选</button></div>}

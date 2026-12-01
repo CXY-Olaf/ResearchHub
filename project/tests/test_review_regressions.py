@@ -54,6 +54,49 @@ def test_partial_historical_retry_continues_source_cursor_without_creating_repor
     assert client.get('/api/papers').json()['total'] == 2
 
 
+def test_retry_recollects_empty_failed_sources_but_keeps_valid_results(db, client):
+    from backend.app.settings import dumps
+    job = db.create_job(job_request())[0]
+    frozen = {'window_start': '2026-01-01', 'research_plan_revision': 7,
+              'execution_config': {'sources': {}, 'queries': {}}, 'prompt_bindings': {'fixture': 1}}
+    failed = {**frozen, 'collected': {'papers': [], 'coverage': [{'source': 'CVPR', 'status': 'failed'}]},
+              'papers': [], 'coverage_saved': True, 'prompt_runs': [{'feature': 'screen', 'status': 'completed'}]}
+    with db.connect(True) as connection:
+        connection.execute("UPDATE jobs SET status='failed',checkpoint=? WHERE id=?", (dumps(failed),job['id']))
+    retried = client.post('/api/jobs/'+job['id']+'/retry')
+    assert retried.status_code == 200
+    assert retried.json()['checkpoint'] == frozen
+    # Successful retrieval plus a later analysis error must resume, not recrawl.
+    valid = {**failed, 'collected': {'papers': [paper()], 'coverage': [{'source': 'CVPR', 'status': 'success'}]}}
+    with db.connect(True) as connection:
+        connection.execute("UPDATE jobs SET status='failed',checkpoint=? WHERE id=?", (dumps(valid),job['id']))
+    resumed = client.post('/api/jobs/'+job['id']+'/retry')
+    assert resumed.json()['checkpoint'] == valid
+
+
+def test_empty_failed_run_recovers_through_actual_pipeline_and_archive(db, client, pipeline_module, monkeypatch):
+    import zlib
+    calls = []
+    def collect(*args, **kwargs):
+        calls.append(True)
+        if len(calls) == 1:
+            return {'papers': [], 'coverage': [{'source':'CVPR','status':'failed','error':'synthetic archive import failure'}]}
+        return {'papers':[paper(source='CVPR',venue='CVPR',venue_status='published',published=job['created_at'],updated=job['created_at'])],
+                'coverage':[{'source':'CVPR','status':'success','count':1}]}
+    monkeypatch.setattr(pipeline_module.collectors,'collect',collect)
+    archive = pipeline_module.archive
+    monkeypatch.setattr(pipeline_module,'archive',lambda *_: (_ for _ in ()).throw(zlib.error('Error -3 while decompressing data: incorrect header check')))
+    job = db.create_job(job_request())[0]
+    pipeline_module.run(db,db.claim('broken'),'broken')
+    assert db.job(job['id'])['status'] == 'failed'
+    assert client.post('/api/jobs/'+job['id']+'/retry').status_code == 200
+    monkeypatch.setattr(pipeline_module,'archive',archive)
+    pipeline_module.run(db,db.claim('recovered'),'recovered')
+    assert len(calls) == 2
+    assert db.job(job['id'])['status'] == 'completed'
+    assert db.report(job['report_date'])['items'][0]['venue'] == 'CVPR'
+
+
 def test_event_aggregation_survives_corrections_finish_and_restart_without_scanning_events(db):
     job = db.create_job(job_request())[0]
     statements = []

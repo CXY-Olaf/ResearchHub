@@ -252,3 +252,25 @@ def test_new_date_does_not_summarize_unchanged_background_as_a_new_finding(hub):
     assert len(hub['calls']) == 1
     assert next_day['items'] == next_day['ai_summary']['items'] == []
     assert json.dumps(hub['store'].report(yesterday), sort_keys=True) == frozen
+
+
+def test_deleted_candidates_are_counted_without_being_reimported(hub):
+    candidate = {'title': 'Deleted official fixture', 'source': 'ICML',
+                 'arxiv_id': '2601.12345', 'authors': ['Synthetic Author'],
+                 'abstract': 'Synthetic deleted paper', 'url': 'https://example.org/deleted'}
+    paper, _ = hub['store'].upsert_paper(candidate)
+    # Use the actual library operations so exclusion semantics match a user deletion.
+    assert hub['client'].post('/api/papers/batch', json={'ids': [paper['id']], 'action': 'trash', 'confirmed': True}).status_code == 200
+    assert hub['client'].post('/api/papers/batch', json={'ids': [paper['id']], 'action': 'purge', 'confirmed': True}).status_code == 200
+    original_collect = pipeline.collectors.collect
+    def collect(*args, **kwargs):
+        result = original_collect(*args, **kwargs)
+        return {**result, 'papers': [*result['papers'], candidate]}
+    from unittest.mock import patch
+    with patch.object(pipeline.collectors, 'collect', collect):
+        job, _ = hub['run']()
+    assert job['checkpoint']['excluded_by_source'] == {'ICML': 1}
+    with hub['store'].connect() as conn:
+        assert conn.execute('SELECT COUNT(*) FROM papers WHERE id=?', (paper['id'],)).fetchone()[0] == 0
+        messages = conn.execute('SELECT message,data FROM job_events WHERE job_id=?', (job['id'],)).fetchall()
+    assert any(json.loads(row['data']).get('excluded_by_source') == {'ICML': 1} for row in messages)

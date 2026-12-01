@@ -70,8 +70,9 @@ def run(store, job, owner):
             return previous
         check()
         remaining = max(0, int(preferences.get('max_model_calls', 2)) - reserved_calls())
+        scope = (state.get('research_plan') or {}).get('topics') or []
         result = prompt_analysis.run_stage(feature, state['prompt_bindings'][feature], candidates,
-                                           store.root, remaining, cancelled, emit)
+                                           store.root, remaining, cancelled, emit, scope)
         check()
         state['prompt_runs'].append(result)
         emit('模板阶段完成', {'feature': feature, 'status': result['status'],
@@ -199,9 +200,12 @@ def run(store, job, owner):
         if 'papers' not in state:
             stage('合并与去重')
             merged = {}
+            excluded_counts = {}
             for candidate in collection.get('papers', []):
                 check()
                 if excluded.intersection(identities(candidate)):
+                    source = candidate.get('source', 'unknown')
+                    excluded_counts[source] = excluded_counts.get(source, 0) + 1
                     continue
                 candidate.update(collectors.classify(candidate))
                 saved, event_type = store.upsert_paper(candidate, jid)
@@ -209,6 +213,10 @@ def run(store, job, owner):
                 if not saved.get('in_trash') and (saved['id'] not in merged or event_type != 'unchanged'):
                     merged[saved['id']] = saved
             state['papers'] = list(merged.values())
+            state['excluded_by_source'] = excluded_counts
+            if excluded_counts:
+                skipped = '、'.join(f"{ {'arxiv': 'arXiv', 'github': 'GitHub'}.get(source, source) } {count} 篇" for source, count in sorted(excluded_counts.items()))
+                emit(f'已跳过此前永久删除的资料：{skipped}；不会自动重新收录', {'excluded_by_source': excluded_counts, 'excluded_total': sum(excluded_counts.values())})
             emit('去重完成', {'papers': len(state['papers']), 'candidates': len(collection.get('papers', []))})
             store.stage(jid, '相关性筛选', state, owner=owner)
         papers = state['papers'] = [paper for paper in state['papers'] if paper['id'] not in purged]

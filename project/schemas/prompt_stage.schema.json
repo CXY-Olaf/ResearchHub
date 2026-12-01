@@ -29,9 +29,9 @@
         "tags": {
           "type": "object", "additionalProperties": false, "required": ["domain", "task", "method"],
           "properties": {
-            "domain": {"type": "array", "maxItems": 12, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
-            "task": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
-            "method": {"type": "array", "maxItems": 24, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}}
+            "domain": {"type": "array", "maxItems": 3, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
+            "task": {"type": "array", "maxItems": 3, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}},
+            "method": {"type": "array", "maxItems": 3, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 100}}
           }
         },
         "reason": {"type": "string", "minLength": 1, "maxLength": 600},

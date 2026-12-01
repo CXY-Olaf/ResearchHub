@@ -13,7 +13,14 @@ export default function DesktopControls({ activeTask, onPending }: { activeTask:
   const [pending, setPending] = useState<Action | null>(null)
   const [phase, setPhase] = useState<'waiting' | 'stopped' | 'timeout'>('waiting')
   const [error, setError] = useState('')
-  useEffect(() => { api<Control>('/desktop-control').then(setControl).catch(() => setControl({ available: false })) }, [])
+  useEffect(() => {
+    if (pending) return
+    let live = true
+    const refresh = () => api<Control>('/desktop-control').then(value => { if (live) setControl(value) }).catch(() => {})
+    refresh()
+    const timer = setInterval(refresh, 5000)
+    return () => { live = false; clearInterval(timer) }
+  }, [pending])
   useEffect(() => {
     if (!pending || phase !== 'waiting') return
     const start = Date.now()
@@ -42,7 +49,11 @@ export default function DesktopControls({ activeTask, onPending }: { activeTask:
     if (!action || busy) return
     setBusy(true); setError('')
     try {
-      await post('/desktop-control', { action, token: control?.token, confirmed: true })
+      // Reconnecting to an externally restarted launcher must not reuse its old token.
+      const current = await api<Control>('/desktop-control', undefined, 5000)
+      if (!current.available) throw new Error('当前服务未由桌面程序启动，请双击 ResearchHub.exe 打开后再操作。')
+      setControl(current)
+      await post('/desktop-control', { action, token: current.token, confirmed: true })
       setPending(action); setPhase('waiting'); setAction(null); onPending(action)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }

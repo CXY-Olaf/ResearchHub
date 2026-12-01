@@ -160,6 +160,21 @@ def test_classification_cannot_create_a_new_tag(local_provider, tmp_path):
     assert result["status"] == "failed" and result["model_calls_actual"] == 1
 
 
+def test_classify_prompt_exposes_search_scope_and_explicit_tag_format(local_provider, tmp_path):
+    local_provider["answer"] = answer("classify")
+    first = pa.run_stage("classify", template("classify"), [paper()], tmp_path, 1,
+                         scope=[{"name": "全双工与接话", "keywords": ["turn taking", "barge-in"]}])
+    assert first["status"] == "completed"
+    prompt = local_provider["requests"][0]["body"]["messages"][0]["content"]
+    assert "搜索范围" in prompt and "turn taking" in prompt
+    assert "tags必须且只能包含domain、task、method三个键" in prompt
+    assert "每个轴0到3个、不得重复" in prompt
+    second = pa.run_stage("classify", template("classify"), [paper()], tmp_path, 1,
+                          scope=[{"name": "流式视频", "keywords": ["streaming video"]}])
+    assert second["model_calls_actual"] == 1
+    assert second["context_hash"] != first["context_hash"]
+
+
 def test_abstract_classification_excludes_fulltext_math_subtree(local_provider, tmp_path, monkeypatch):
     taxonomy = pa.settings.config()["taxonomy"]
     taxonomy = copy.deepcopy(taxonomy)
@@ -313,3 +328,18 @@ def test_synthesis_limit_and_verify_cannot_grant_status(local_provider, tmp_path
     local_provider["answer"] = answer("verify", text="已正式录用，权重已发布")
     result = pa.run_stage("verify", template("verify"), [paper()], tmp_path, 1)
     assert result["status"] == "failed" and result["items"] == []
+
+
+def test_classify_rejects_overfull_axis_despite_valid_ids(local_provider, tmp_path):
+    taxonomy = pa.settings.config()['taxonomy']
+    ids = [tag['id'] for tag in taxonomy['task']][:4]
+    local_provider['answer'] = answer('classify', tags={'domain': [], 'task': ids, 'method': []})
+    result = pa.run_stage('classify', template('classify'), [paper()], tmp_path, 1)
+    assert result['status'] == 'failed' and result['items'] == []
+
+
+def test_controlled_taxonomy_keeps_label_boundaries():
+    tags = pa._controlled_taxonomy({'domain': [{'id': 'streaming', 'name': '流式',
+        'inclusion': '持续在线输入', 'exclusion': '纯离线处理', 'aliases': ['streaming']} ]})
+    assert tags['domain'][0]['inclusion'] == '持续在线输入'
+    assert tags['domain'][0]['exclusion'] == '纯离线处理'

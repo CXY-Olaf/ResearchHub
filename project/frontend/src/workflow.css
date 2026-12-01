@@ -1,6 +1,6 @@
-.sidebar-utilities, .sidebar-utilities .desktop-controls { display: flex; align-items: center; gap: 10px; }
-.sidebar-utilities { margin-bottom: 14px; }
-.sidebar-utilities .desktop-controls { margin: 0; }
+.sidebar-bottom .sidebar-utilities { display: flex; align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 8px; margin-bottom: 14px; }
+.sidebar-utilities .desktop-controls { display: contents; }
+.sidebar-utilities .utility-icon { flex: 0 0 38px; margin: 0; }
 .utility-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 9px; border: 1px solid transparent; border-radius: 10px; color: var(--muted); background: transparent; cursor: pointer; }
 .utility-icon svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .utility-icon:hover { color: var(--ink); background: var(--paper); border-color: var(--line); }
@@ -29,7 +29,6 @@
   .sidebar .sidebar-bottom { display: block; position: fixed; left: 12px; bottom: 12px; top: auto; right: auto; z-index: 25; padding: 6px 10px; margin: 0; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); box-shadow: 0 4px 18px #0001; }
   .sidebar-bottom .connection { display: none; }
   .sidebar-utilities { margin: 0; gap: 5px; }
-  .sidebar-utilities .desktop-controls { gap: 5px; }
   .utility-icon { width: 34px; height: 34px; padding: 7px; }
   .app-shell > main { padding-bottom: 75px; }
 }

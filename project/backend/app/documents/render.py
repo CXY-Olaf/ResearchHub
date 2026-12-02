@@ -40,7 +40,20 @@ def engine_status():
 
 
 def _parts(text, width=260):
-    return [text[i:i + width] for i in range(0, len(text), width)] or ['']
+    parts = []
+    while len(text) > width:
+        boundaries = [m.end() for m in re.finditer(r'[\s。！？；;，,]', text[:width])]
+        cut = boundaries[-1] if boundaries and boundaries[-1] >= width // 2 else width
+        parts.append(text[:cut]); text = text[cut:]
+    return parts + [text] if text or not parts else parts
+
+
+def _short_title(text, width=48):
+    used = 0
+    for i, char in enumerate(text):
+        used += 2 if ord(char) > 255 else 1
+        if used > width: return text[:i].rstrip() + '…'
+    return text
 
 
 def render_tex(paper, template, outputs, coverage):
@@ -52,6 +65,9 @@ def render_tex(paper, template, outputs, coverage):
         generated = str(item['result'].get('title') or '').strip()
         return generated if template['kind'] != 'translation' and generated else item['source']['heading']
     def source_label(source):
+        pages = list(dict.fromkeys(re.findall(r'(?:PDF physical page|Page|PDF\s*第)\s*(\d+)', source['locator'], re.I)))
+        if pages:
+            return f'原文第 {pages[0]} 页' if len(pages) == 1 else f'原文第 {pages[0]}–{pages[-1]} 页'
         return source['locator'] + ' / ' + source['heading']
     lines = [r'% Generated from structured, escaped text. No untrusted TeX is executed.']
     if slides:
@@ -95,7 +111,7 @@ def render_tex(paper, template, outputs, coverage):
         paragraphs = result['paragraphs']
         if slides:
             for page, text in enumerate(_parts('\n'.join(p['text'] for p in paragraphs), 380), 1):
-                lines += [r'\begin{frame}[allowframebreaks]{' + escape(heading[:90]) + '}', r'\small']
+                lines += [r'\begin{frame}[allowframebreaks]{' + escape(_short_title(heading)) + '}', r'\small']
                 for point in _parts(text, 120):
                     lines += [r'\par\medskip ' + escape(point)]
                 lines += [r'\vfill{\tiny 来源：' + escape(source_label(source)) + '}',

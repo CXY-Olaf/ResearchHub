@@ -49,6 +49,11 @@ def test_scientific_symbols_use_supported_fonts_and_long_literals_can_wrap():
     assert '原文缺字' in escape('\ufffd')
     assert r'\allowbreak{}' in escape('https://example.org/' + 'a' * 80)
     assert r'\textbackslash{}write18' in escape(r'\write18{unsafe}')
+    from backend.app.documents.render import _parts, _short_title
+    text = '端到端方法在单张 40GB A100 上服务，即使视频延长至 30 分钟。' * 10
+    assert ''.join(_parts(text, 120)) == text
+    assert all(not (part.endswith('A10') or part.startswith('0 ')) for part in _parts(text, 120))
+    assert len(_short_title('过长的标题' * 30)) < 30
 
 
 def test_deleted_output_task_can_be_restarted_without_restoring_history(documents):

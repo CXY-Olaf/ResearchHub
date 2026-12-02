@@ -1,3 +1,4 @@
+import BatchSelection, { BatchToggle } from './BatchSelection'
 import EmptyState from './EmptyState'
 import HelpHint from './HelpHint'
 import { useEffect, useRef, useState } from 'react'
@@ -48,9 +49,9 @@ function RecordEditor({ item, day, onClose, onSaved }: { item: RecordItem | null
   </dialog>, document.body)
 }
 
-export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry }: { version: number; onInspect: (id: string) => void; onCancel: (id: string) => void; onRetry: (id: string) => void }) {
+export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry, initialView = 'all' }: { version: number; onInspect: (id: string) => void; onCancel: (id: string) => void; onRetry: (id: string) => void; initialView?: 'all' | 'active' | 'finished' }) {
   const [result, setResult] = useState<Result | null>(null)
-  const [view, setView] = useState('all')
+  const [view, setView] = useState<string>(initialView)
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('')
@@ -93,7 +94,6 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
   }, [parameters, page, size, version, reload])
   const items = result?.items || []
   const eligible = items.filter(item => !active(item))
-  const allPage = eligible.length > 0 && eligible.every(item => selected.includes(item.id))
   const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(v => v !== id) : [...current, id])
   const ask = (action: Action, ids = selected) => { setActionError(''); setConfirm({ action, ids: [...ids] }) }
   const apply = async () => {
@@ -101,7 +101,7 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
     setBusy(true); setActionError('')
     try {
       const response = await post('/task-history/batch', { ...confirm, confirmed: true })
-      setMessage(`已${{ trash: '移入回收站', restore: '恢复', purge: '永久清理' }[confirm.action]} ${response.updated} 条记录。${response.cleanup_pending ? '部分临时日志文件将在后台继续清理。' : ''}`)
+      setMessage(`已${{ trash: '移入回收站', restore: '恢复', purge: '永久删除' }[confirm.action]} ${response.updated} 条记录。${response.cleanup_pending ? '部分临时日志文件将在后台继续清理。' : ''}`)
       setSelected([]); setConfirm(null); setReload(v => v + 1); onInspect('')
     } catch (e) { setActionError((e as Error).message) } finally { setBusy(false) }
   }
@@ -114,8 +114,8 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
     } catch (e) { setActionError((e as Error).message) } finally { setBusy(false) }
   }
   return <section className="task-history" aria-label="任务记录管理">
-    <div className="task-record-toolbar"><div className="collection-views" aria-label="记录分类">{[['all', '全部'], ['active', '进行中'], ['finished', '已结束'], ['trash', '回收站']].map(([key, title]) => <button key={key} className={view === key ? 'active' : ''} aria-pressed={view === key} onClick={() => { setView(key); setStatus('') }}>{title}</button>)}</div><div className="inline-actions"><HelpHint label="任务管理">点击管理可批量选择、删除、恢复或清空记录，论文与 PDF 保留。每条任务的更多操作中可查看运行详情、编辑备注和继续处理。</HelpHint><button className="text-button" onClick={() => { setManaging(!managing); setSelected([]) }}>{managing ? '完成管理' : '管理'}</button></div></div>
-    <div className="task-search"><label className="field"><span className="sr-only">搜索任务</span><input type="search" aria-label="搜索任务" placeholder="搜索任务" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="button small" aria-expanded={filters} onClick={() => setFilters(v => !v)}>{filters ? '收起' : '筛选'}</button>{managing && <button className="button small" disabled={busy || !result} onClick={() => { setActionError(''); setEditor(null) }}>添加记录</button>}</div>
+    <div className="task-record-toolbar"><div className="collection-views" aria-label="记录分类">{[['all', '全部'], ['active', '进行中'], ['finished', '已结束'], ['trash', '回收站']].map(([key, title]) => <button key={key} className={view === key ? 'active' : ''} aria-pressed={view === key} onClick={() => { setView(key); setStatus('') }}>{title}</button>)}</div><div className="inline-actions"><HelpHint label="任务管理">使用批量选择可删除或恢复记录，论文与 PDF 保留。每条任务的更多操作中可查看运行详情、编辑备注和继续处理。</HelpHint><BatchToggle active={managing} disabled={busy} onClick={() => { setManaging(!managing); setSelected([]) }} /></div></div>
+    <div className="task-search"><label className="field"><span className="sr-only">搜索任务</span><input type="search" aria-label="搜索任务" placeholder="搜索任务" value={search} onChange={e => setSearch(e.target.value)} /></label><button className="button small" aria-expanded={filters} onClick={() => setFilters(v => !v)}>{filters ? '收起' : '筛选'}</button>{!trash && <button className="button small" disabled={busy || !result} onClick={() => { setActionError(''); setEditor(null) }}>新增</button>}</div>
     {filters && <div className="task-filters">
       <label className="field">开始日期<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label className="field">结束日期<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
@@ -123,20 +123,16 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
       <label className="field">执行结果<select value={status} disabled={view === 'active' || view === 'finished'} onChange={e => setStatus(e.target.value)}><option value="">全部结果</option>{['completed', 'partial', 'failed', 'cancelled', 'note'].map(key => <option key={key} value={key}>{key === 'note' ? '手动记录' : label(key)}</option>)}</select></label>
       <button className="text-button" onClick={() => { setSearch(''); setQ(''); setKind(''); setStatus(''); setFrom(''); setTo('') }}>清除筛选</button>
     </div>}
-    {managing && <div className="management-toolbar">
-      <label className="checkbox-line"><input type="checkbox" aria-label="全选本页可整理记录" checked={allPage} disabled={!eligible.length || busy} onChange={() => setSelected(current => allPage ? current.filter(id => !eligible.some(item => item.id === id)) : [...new Set([...current, ...eligible.map(item => item.id)])])} />本页全选</label>
-      <button className="text-button" disabled={busy || !result?.total} onClick={selectAll}>选择全部可整理记录</button>
-      <span>{result ? `共 ${result.total} 条` : '读取中…'}</span>
-      <label className="task-page-size">每页显示<select aria-label="每页显示" value={size} onChange={e => { const value = Number(e.target.value); setSize(value); setPage(1); setSelected([]); try { localStorage.setItem('task-history-page-size', String(value)) } catch { /* Storage can be unavailable. */ } }}>{[20, 50, 100].map(n => <option key={n} value={n}>{n} 条</option>)}</select></label>
-    </div>}
-    {selected.length > 0 && <div className="bulk-actions"><strong>已选 {selected.length} 条</strong>{trash ? <><button className="button small" disabled={busy} onClick={() => ask('restore')}>恢复所选记录</button><button className="button small danger-text" disabled={busy} onClick={() => ask('purge')}>永久清理所选记录</button></> : <button className="button small danger-text" disabled={busy} onClick={() => ask('trash')}>删除所选记录</button>}<button className="text-button" disabled={busy} onClick={() => setSelected([])}>取消选择</button></div>}
+    {managing && <BatchSelection ids={eligible.map(item => item.id)} selected={selected} onChange={setSelected} onSelectAll={selectAll} busy={busy} />}
+    <div className="list-result-controls"><span>{result ? `共 ${result.total} 项` : '读取中…'}</span><label className="page-size-choice">每页<select aria-label="每页展示数量" value={size} onChange={e => { const value = Number(e.target.value); setSize(value); setPage(1); setSelected([]); try { localStorage.setItem('task-history-page-size', String(value)) } catch {} }}>{[20,50,100].map(n => <option key={n} value={n}>{n}</option>)}</select></label></div>
+    {selected.length > 0 && <div className="bulk-actions"><strong>已选 {selected.length} 条</strong>{trash ? <><button className="button small" disabled={busy} onClick={() => ask('restore')}>恢复所选</button><button className="button small danger-text" disabled={busy} onClick={() => ask('purge')}>永久删除所选</button></> : <button className="button small danger-text" disabled={busy} onClick={() => ask('trash')}>删除所选</button>}<button className="text-button" disabled={busy} onClick={() => setSelected([])}>取消选择</button></div>}
     {message && <p className="small-muted" role="status">{message}</p>}
     {(loadError || (actionError && !confirm)) && <p className="error-text" role="alert">{loadError || actionError}</p>}
     {result && !items.length ? <EmptyState title={trash ? '回收站为空' : '暂无任务'} /> : <div className="table-wrap"><table className={`task-history-table compact-task-table ${managing ? 'is-managing' : ''}`}><thead><tr>{managing && <th><span className="sr-only">选择</span></th>}<th>任务</th><th>时间</th><th>文件</th></tr></thead><tbody>{items.map(item => <tr key={item.id} data-record-id={item.id}>
       {managing && <td><input type="checkbox" aria-label={`选择记录 ${item.title}`} disabled={active(item) || busy} checked={selected.includes(item.id)} onChange={() => toggle(item.id)} /></td>}
       <td><strong>{/^\d{4}-\d{2}-\d{2} · /.test(item.title) ? kinds[item.kind] || item.title : item.title}{item.kind === 'historical' && item.history_days ? ` · ${item.history_days} 天` : ''}</strong><div className="task-row-meta">{item.reviewed_count ? <span>{item.reviewed_count} 篇</span> : null}{active(item) && <span className="task-running">{label(item.status)}</span>}{['partial','failed','cancelled'].includes(item.status) && <HelpHint label={label(item.status)}>{item.error || '仍有部分内容未完成，可从更多操作查看详情或继续任务。'}</HelpHint>}{item.notes && <HelpHint label="任务备注">{item.notes}</HelpHint>}</div></td>
       <td title={elapsed(item.started_at || item.created_at, item.finished_at || undefined)}><time>{fmtDate(item.created_at, true)}</time></td>
-      <td><div className="task-record-actions">{trash ? <><button className="button small" disabled={busy} onClick={() => ask('restore', [item.id])}>恢复</button><button className="text-button danger-text" disabled={busy} onClick={() => ask('purge', [item.id])}>删除</button></> : <>
+      <td><div className="task-record-actions">{trash ? <><button className="button small" disabled={busy} onClick={() => ask('restore', [item.id])}>恢复</button><button className="text-button danger-text" disabled={busy} onClick={() => ask('purge', [item.id])}>永久删除</button></> : <>
         <TaskFiles task={item} onError={setActionError} />
         {active(item) && <a className="button small" href={`#tasks?job=${encodeURIComponent(item.id)}`}>进度</a>}
         <details className="task-record-menu"><summary aria-label={`更多操作：${item.title}`}>···</summary><div className="task-menu-items">{item.record_type === 'job' && <button className="text-button" onClick={() => onInspect(item.id)}>任务详情</button>}
@@ -148,7 +144,7 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
     </tr>)}</tbody></table></div>}
     {result && result.total > size && <div className="task-pagination"><button className="button small" disabled={page === 1} onClick={() => setPage(v => v - 1)}>上一页</button><span>{page} / {Math.ceil(result.total / size)}</span><button className="button small" disabled={page * size >= result.total} onClick={() => setPage(v => v + 1)}>下一页</button></div>}
     {editor !== undefined && result && <RecordEditor item={editor} day={result.today} onClose={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); setReload(v => v + 1); setMessage('记录已保存。') }} />}
-    {confirm && <ConfirmAction title={`${{ trash: '删除', restore: '恢复', purge: '永久清理' }[confirm.action]} ${confirm.ids.length} 条记录？`} busy={busy} onCancel={() => setConfirm(null)} onConfirm={apply} confirmLabel={{ trash: '移入任务回收站', restore: '确认恢复', purge: '确认永久清理' }[confirm.action]}>
+    {confirm && <ConfirmAction title={`${{ trash: '删除', restore: '恢复', purge: '永久删除' }[confirm.action]} ${confirm.ids.length} 条记录？`} busy={busy} onCancel={() => setConfirm(null)} onConfirm={apply} confirmLabel={{ trash: '移入任务回收站', restore: '确认恢复', purge: '确认永久删除' }[confirm.action]}>
       <p>{confirm.action === 'purge' ? '将永久删除这些任务的执行日志和备注，无法恢复或重试；以后仍可重新发起任务。' : confirm.action === 'trash' ? '记录将移入任务回收站，可随时恢复。正在运行或排队的任务不能删除。' : '记录会重新显示在任务列表中。'}</p><p>论文、日报归档和已生成文档均保留。</p>{actionError && <p className="error-text" role="alert">{actionError}</p>}
     </ConfirmAction>}
   </section>

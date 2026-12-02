@@ -38,6 +38,45 @@ def test_upload_edit_search_download_restore_and_permanent_delete(archive_app):
     assert h.client.post('/api/document-library/'+ident+'/restore').status_code==404
 
 
+def test_batch_selection_across_pages_validation_restore_and_purge(archive_app):
+    h = archive_app
+    ids = [upload(h, name=f'batch-{i}.pdf')['id'] for i in range(3)]
+    selected = h.client.get('/api/document-library', params={'q': 'batch-', 'page_size': 1, 'selection': 'ids'}).json()
+    assert set(selected['ids']) == set(ids)
+    endpoint = '/api/document-library/batch'
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'trash'}).status_code == 422
+    assert h.client.post(endpoint, json={'ids': ids + ['missing'], 'action': 'trash', 'confirmed': True}).status_code == 404
+    assert h.client.get('/api/document-library').json()['total'] == 3
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'trash', 'confirmed': True}).json()['updated'] == 3
+    assert h.client.get('/api/document-library?trash=true&selection=ids').json()['total'] == 3
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'restore'}).status_code == 200
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'purge', 'confirmed': True}).status_code == 409
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'trash', 'confirmed': True}).status_code == 200
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'purge', 'confirmed': True}).json()['updated'] == 3
+    assert h.client.get('/api/document-library?trash=true').json()['total'] == 0
+    assert not list((h.store.root / 'documents/imports').glob('*/content.pdf'))
+
+
+def test_batch_purge_rolls_back_files_and_metadata_if_a_file_is_locked(archive_app, monkeypatch):
+    from pathlib import Path
+    h = archive_app
+    ids = [upload(h, name=f'locked-{i}.pdf')['id'] for i in range(2)]
+    endpoint = '/api/document-library/batch'
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'trash', 'confirmed': True}).status_code == 200
+    original = Path.replace
+    calls = []
+    def locked(path, target):
+        if path.name == 'content.pdf':
+            calls.append(str(path))
+            if len(calls) == 2: raise PermissionError('Synthetic file lock')
+        return original(path, target)
+    monkeypatch.setattr(Path, 'replace', locked)
+    assert h.client.post(endpoint, json={'ids': ids, 'action': 'purge', 'confirmed': True}).status_code == 409
+    assert h.client.get('/api/document-library?trash=true').json()['total'] == 2
+    assert len(list((h.store.root / 'documents/imports').glob('*/content.pdf'))) == 2
+    assert not list((h.store.root / 'documents/imports').glob('*/.purge-*'))
+
+
 def test_coarse_rename_and_delete_keep_the_original_report_and_paper(archive_app,monkeypatch):
     h=archive_app;h.run('2026-11-25',[candidate(1)])
     original=h.store.report('2026-11-25');item=h.client.get('/api/document-library').json()['items'][0]

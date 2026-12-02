@@ -31,6 +31,7 @@ from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[2]
 HOSTS = {
+    "api.crossref.org", "api.datacite.org",
     "export.arxiv.org", "arxiv.org", "www.arxiv.org", "api.github.com",
     "github.com", "raw.githubusercontent.com", "huggingface.co",
     "openaccess.thecvf.com", "www.ecva.net", "ecva.net",

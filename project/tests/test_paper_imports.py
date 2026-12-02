@@ -10,6 +10,11 @@ from tests.test_archive_retention import archive_app, candidate
 from tests.test_manual_reading import complete_reading
 
 
+@pytest.fixture(autouse=True)
+def offline_metadata(monkeypatch):
+    monkeypatch.setattr(paper_imports, 'enrich', lambda *_args: {'metadata_lookup': {'version': 1, 'status': 'not_found'}})
+
+
 def pdf(title='Synthetic uploaded research', blank=False):
     writer = PdfWriter()
     page = writer.add_blank_page(width=600, height=800)
@@ -132,6 +137,33 @@ def test_invalid_scanned_and_oversize_uploads_are_actionable(archive_app, monkey
     assert not list((h.store.root / 'uploaded-papers').glob('*.tmp'))
 
 
+@pytest.mark.parametrize('deleted', ['trash', 'purge', None])
+def test_failed_upload_can_be_resubmitted_without_restoring_old_task(archive_app, coarse, monkeypatch, deleted):
+    h = archive_app
+    original = prompt_analysis.run_stage
+    def fail(feature, *args):
+        return {'feature': feature, 'status': 'failed', 'reason': 'Synthetic failed classification', 'items': []} if feature == 'classify' else original(feature, *args)
+    monkeypatch.setattr(prompt_analysis, 'run_stage', fail)
+    first = upload(h)
+    assert run(h)['status'] == 'failed'
+    if deleted:
+        for action in (['trash', 'purge'] if deleted == 'purge' else ['trash']):
+            response = h.client.post('/api/task-history/batch', json={'ids': [first['job_id']], 'action': action, 'confirmed': True})
+            assert response.status_code == 200, response.text
+    monkeypatch.setattr(prompt_analysis, 'run_stage', original)
+    second = upload(h)
+    assert second['job_id'] != first['job_id'] and not second['reused']
+    assert upload(h)['job_id'] == second['job_id']
+    assert run(h)['status'] == 'completed'
+    assert h.client.get('/api/papers?source=uploaded').json()['total'] == 1
+    assert upload(h)['job_id'] == second['job_id']
+    assert h.store.job(first['job_id'])['status'] == 'failed'
+    if deleted:
+        with h.store.connect() as db:
+            old = db.execute('SELECT deleted_at,purged_at FROM task_history WHERE job_id=?', (first['job_id'],)).fetchone()
+        assert old['deleted_at'] and bool(old['purged_at']) == (deleted == 'purge')
+
+
 def test_import_does_not_replace_daily_report_and_original_is_verified(archive_app, coarse):
     h = archive_app
     h.run('2026-11-25', [candidate(1)])
@@ -146,3 +178,23 @@ def test_import_does_not_replace_daily_report_and_original_is_verified(archive_a
         analysis._extract(paper, h.store.root / 'papers' / paper['id'], lambda: False)
     with pytest.raises(ValueError):
         paper_imports.pdf_path(h.store.root, '../outside')
+
+
+def test_online_identifier_enrichment_does_not_merge_away_uploaded_copy(archive_app, coarse, monkeypatch):
+    h = archive_app
+    existing, _ = h.store.upsert_paper(candidate(1))
+    monkeypatch.setattr(paper_imports, 'enrich', lambda *_: {'arxiv_id': existing['arxiv_id'], 'title': existing['title'], 'metadata_lookup': {'version': 1, 'status': 'matched'}})
+    upload(h)
+    assert run(h)['status'] == 'completed'
+    uploaded = h.client.get('/api/papers?source=uploaded').json()['items']
+    assert len(uploaded) == 1 and uploaded[0]['id'] != existing['id']
+    assert uploaded[0]['uploaded_pdf_sha256']
+    assert h.store.paper(existing['id'])['source'] == existing['source']
+
+
+def test_cancellation_during_source_lookup_is_cancelled_not_failed(archive_app, monkeypatch):
+    def cancel(*_): raise InterruptedError('Synthetic cancellation')
+    monkeypatch.setattr(paper_imports, 'enrich', cancel)
+    upload(archive_app)
+    assert run(archive_app)['status'] == 'cancelled'
+    assert archive_app.client.get('/api/papers').json()['total'] == 0

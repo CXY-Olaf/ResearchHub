@@ -47,7 +47,7 @@ function Heading({ eyebrow, title, children }: { eyebrow: string; title: string;
 function JobProgress({ job, onCancel, compact = false }: { job: Job; onCancel: (id: string) => void; compact?: boolean }) {
   const stage = stageNames[job.stage] || job.stage || '等待 worker'
   const incremental = job.checkpoint?.incremental ?? (job.kind === 'daily' && job.request?.refresh)
-  const progressStages = incremental ? ['检查来源更新', '处理变化资料', '保存当天修订'] : job.kind === 'import' ? ['读取上传 PDF', '论文粗读', '整理粗读标签', '保存上传粗读', '归档完成'] : job.kind === 'reading' ? ['等待处理', '重点精读', '精读结果保存'] : stages
+  const progressStages = incremental ? ['检查来源更新', '处理变化资料', '保存当天修订'] : job.kind === 'import' ? ['读取上传 PDF', '补全论文来源', '论文粗读', '整理粗读标签', '保存上传粗读', '归档完成'] : job.kind === 'reading' ? ['等待处理', '重点精读', '精读结果保存'] : stages
   const idx = incremental ? (/完成|归档|保存|生成汇报/.test(stage) ? 2 : /检索|等待|queued/.test(stage) ? 0 : 1) : progressStages.indexOf(stage)
   if (compact) return <section className="job-progress compact-progress" aria-live="polite"><div><Badge value={job.status} /><strong>{stage}</strong><span className="muted">{elapsed(job.started_at || job.created_at, job.finished_at)}</span></div><a href={`#tasks?job=${encodeURIComponent(job.id)}`}>查看任务</a>{job.error && <p className="error-text">{job.error}</p>}</section>
   return <section className="job-progress" aria-label="任务进度" aria-live="polite">
@@ -122,7 +122,7 @@ export default function App() {
         {notice && <div className="banner success" role="status">{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}>关闭</button></div>}
         {status?.active_job && !['today', 'tasks'].includes(route.page) && <JobProgress job={status.active_job as Job} onCancel={cancelJob} compact />}
         {route.page === 'today' && <Today status={status} {...common} createJob={createJob} cancelJob={cancelJob} startHistory={days => createJob('historical', true, undefined, days)} />}
-        {route.page === 'archive' && <Archive {...common} />}
+        {route.page === 'archive' && (new URLSearchParams(route.query).get('date') ? <Archive {...common} /> : <><Heading eyebrow="" title="历史任务" /><TaskHistoryPage version={version} initialView="finished" onInspect={id => { window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'archive' }} onCancel={cancelJob} onRetry={retryJob} /></>)}
         {route.page === 'history' && <HistoryReportPage {...common} id={decodeURIComponent(route.id)} />}
         {route.page === 'documents' && <DocumentsPage />}
         {route.page === 'papers' && <><Heading eyebrow="" title="论文库" /><Library {...common} version={version + Number(status?.active_job?.kind === 'import')} query={route.query} /></>}
@@ -186,7 +186,7 @@ function Tasks({ version, cancelJob, retryJob, activeJob }: { version: number; c
     load(); const timer = setInterval(load, 2500)
     return () => { live = false; clearInterval(timer) }
   }, [selected, version])
-  return <><TaskHistoryPage version={version} onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
+  return <><TaskHistoryPage version={version} initialView="active" onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
     {(detail || detailError) && <section id="task-inspection" aria-label="已选任务详情"><div className="section-title"><h2>任务详情</h2><button className="text-button" onClick={() => { setSelected(''); window.location.hash = 'tasks' }}>收起</button></div>{detailError && <p className="error-text" role="alert">{detailError}</p>}{detail && (isActive(detail) ? <JobProgress job={detail} onCancel={cancelJob} /> : <><TaskFiles task={{ ...detail, record_date: detail.report_date, report_revision: detail.coarse_report?.revision_id, reviewed_count: detail.coarse_report?.reviewed_count }} onError={setDetailError} /><details className="task-run-details"><summary>运行详情</summary><JobProgress job={detail} onCancel={cancelJob} /></details></>)}</section>}
   </>
 }

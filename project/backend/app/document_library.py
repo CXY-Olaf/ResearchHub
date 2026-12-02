@@ -3,6 +3,7 @@ import mimetypes
 import re
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -41,7 +42,7 @@ def entry(db, ident, deleted=False):
 
 @router.get('')
 def listing(request: Request, q: str = Query('', max_length=250), kind: str = Query('', pattern='^(|coarse|deep|uploaded)$'), trash: bool = False,
-            page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+            page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), selection: Literal['', 'ids'] = ''):
     where = ' WHERE purged_at IS NULL AND deleted_at IS ' + ('NOT NULL' if trash else 'NULL')
     args = []
     if kind:
@@ -52,6 +53,11 @@ def listing(request: Request, q: str = Query('', max_length=250), kind: str = Qu
     with request.app.state.store.connect() as db:
         db.execute('BEGIN')
         total = db.execute(CATALOG + 'SELECT COUNT(*) FROM catalog' + where, args).fetchone()[0]
+        if selection == 'ids':
+            if total > 10000:
+                raise HTTPException(422, '单次最多选择 10000 项，请缩小筛选范围。')
+            rows = db.execute(CATALOG + 'SELECT id FROM catalog' + where + ' ORDER BY created_at DESC,id', args).fetchall()
+            return {'ids': [row['id'] for row in rows], 'total': total}
         rows = db.execute(CATALOG + 'SELECT * FROM catalog' + where + ' ORDER BY created_at DESC,id LIMIT ? OFFSET ?', args + [page_size, (page - 1) * page_size]).fetchall()
     return {'items': [dict(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size}
 
@@ -98,6 +104,47 @@ class Edit(BaseModel):
 class Action(BaseModel):
     model_config = ConfigDict(extra='forbid')
     confirmed: StrictBool
+
+
+class BatchAction(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    ids: list[str] = Field(min_length=1, max_length=10000)
+    action: Literal['trash', 'restore', 'purge']
+    confirmed: StrictBool = False
+
+
+@router.post('/batch')
+def batch(request: Request, body: BatchAction):
+    if body.action != 'restore' and not body.confirmed:
+        raise HTTPException(422, '请确认要删除的文档。')
+    ids = list(dict.fromkeys(body.ids))
+    store = request.app.state.store
+    staged = []
+    try:
+        with store.connect(True) as db:
+            rows = db.execute(CATALOG + 'SELECT * FROM catalog WHERE purged_at IS NULL AND id IN (SELECT value FROM json_each(?))', (dumps(ids),)).fetchall()
+            if len(rows) != len(ids):
+                raise HTTPException(404, '部分文档已不存在，请刷新列表后重试。')
+            if body.action == 'purge' and any(not row['deleted_at'] for row in rows):
+                raise HTTPException(409, '永久删除只适用于回收站文档。')
+            for row in rows:
+                item = dict(row)
+                if body.action == 'purge':
+                    path = stored_file(store, db, item)
+                    if path.exists():
+                        temporary = path.with_name('.purge-' + uuid.uuid4().hex)
+                        path.replace(temporary)
+                        staged.append((path, temporary))
+                save(db, item, **({'purged_at': now()} if body.action == 'purge' else {'deleted_at': None if body.action == 'restore' else now()}))
+    except Exception as exc:
+        for path, temporary in reversed(staged):
+            temporary.replace(path)
+        if isinstance(exc, OSError):
+            raise HTTPException(409, '部分文件正在使用，关闭后再删除；本次未删除文档。') from None
+        raise
+    for _, temporary in staged:
+        temporary.unlink(missing_ok=True)
+    return {'updated': len(ids), 'action': body.action}
 
 
 def save(db, item, **changes):

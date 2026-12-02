@@ -22,6 +22,8 @@ export const label = (v: unknown): string => typeof v === 'string' ? stateNames[
 export const textValue = (v: unknown): string => v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)
 export const fmtDate = (v?: string | null, full = false): string => {
   if (!v) return '—'
+  if (/^\d{4}$/.test(v)) return `${v} 年`
+  if (/^\d{4}-\d{2}$/.test(v)) return `${v.slice(0, 4)} 年 ${Number(v.slice(5))} 月`
   const d = new Date(v.length === 10 ? `${v}T00:00:00+08:00` : v)
   if (Number.isNaN(d.getTime())) return v
   return d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', ...(full ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false } : {}) })

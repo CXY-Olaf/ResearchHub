@@ -27,7 +27,9 @@ def decode(text, default=None):
 def identities(paper: dict) -> list[str]:
     result = []
     if re.fullmatch(r'[a-f0-9]{64}', str(paper.get('uploaded_pdf_sha256') or '')):
-        result.append('uploaded_pdf:' + paper['uploaded_pdf_sha256'])
+        # Keep an explicitly uploaded copy stable while online metadata adds
+        # identifiers that may already belong to an automatically collected row.
+        return ['uploaded_pdf:' + paper['uploaded_pdf_sha256']]
     aid = paper.get('arxiv_id')
     if aid:
         aid = re.sub(r'v\d+$', '', aid.removeprefix('https://arxiv.org/abs/'))

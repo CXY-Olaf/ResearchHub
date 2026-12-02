@@ -133,3 +133,13 @@ html[data-theme=dark] .paper-label-method { background: #3b3046; color: #d9cbe5;
   .library-viewbar { gap: 12px; flex-wrap: wrap; }
   .collection-views { flex-wrap: wrap; }
 }
+
+.list-result-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 18px 0; font-size: .84rem; color: var(--muted); }
+.batch-selection { flex-wrap: wrap; gap: 12px 18px; }
+.document-library .today-task-name { flex: 1; min-width: 0; }
+.document-library .documents-toolbar { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 12px; }
+.document-library .document-search { flex: 1; max-width: none; min-width: min(240px, 100%); margin: 0; }
+.document-library .today-task-row { padding: 14px 4px; gap: 14px; }
+.document-choice { flex: 0 0 auto; width: 17px; height: 17px; margin: 0 6px 0 0; }
+.paper-source-links { display: flex; align-items: center; gap: 16px; font-size: .8rem; margin: 12px 0; }
+.paper-more-menu a { display: block; padding: 8px 12px; font-size: .82rem; }

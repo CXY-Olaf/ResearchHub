@@ -11,7 +11,7 @@ os.environ['ANALYZER_MODE'] = 'disabled'
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
-from backend.app import analysis, main, pipeline, prompt_analysis
+from backend.app import analysis, main, pipeline, prompt_analysis, paper_imports
 from backend.app.db import Store
 from tests.test_paper_imports import pdf
 
@@ -34,6 +34,7 @@ def run():
             item['tags'] = {'domain': ['video_streaming'], 'task': ['continuous_perception'], 'method': ['memory_retrieval']}
         return {'feature': feature, 'status': 'completed', 'items': [item], 'model_calls_actual': 0}
     prompt_analysis.run_stage = coarse
+    paper_imports.enrich = lambda *_: {'metadata_lookup': {'version': 1, 'status': 'not_found'}}
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
     server = uvicorn.Server(uvicorn.Config(main.app, host='127.0.0.1', port=port, log_level='error'))

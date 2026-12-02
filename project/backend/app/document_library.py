@@ -18,7 +18,7 @@ LIMIT = 50 * 1024 * 1024
 EXTENSIONS = {'.pdf', '.pptx', '.ppt', '.tex', '.zip', '.docx'}
 CATALOG = """WITH files AS (
  SELECT 'coarse_'||r.revision_id AS id,'coarse' AS kind,
-   CASE j.kind WHEN 'historical' THEN '历史回查' WHEN 'import' THEN '上传论文粗读' ELSE '每日汇报' END||' · '||r.report_date AS title,
+   CASE j.kind WHEN 'historical' THEN '历史回查' WHEN 'import' THEN COALESCE(json_extract(r.payload,'$.reviewed_items[0].title'),'上传论文')||' · 粗读' ELSE '每日汇报' END||' · '||r.report_date AS title,
    r.created_at,'.pdf' AS extension FROM reports r JOIN jobs j ON j.id=r.job_id
    WHERE COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.reviewed_items'),json_array_length(r.payload,'$.items'),0)>0
  UNION ALL

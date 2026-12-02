@@ -50,6 +50,7 @@ def select(request: Request, payload: Selection):
     requested = payload.document_kinds if payload.document_kinds is not None else (KINDS if store.preferences().get('preferences', {}).get('auto_document_outputs', True) else [])
     kinds = [kind for kind in KINDS if kind in requested]
     result = []
+    document_requests = []
     with store.connect(True) as db:
         for pid in dict.fromkeys(payload.paper_ids):
             paper = store.paper(pid, db=db)
@@ -64,10 +65,21 @@ def select(request: Request, payload: Selection):
                 raise HTTPException(409, '这篇论文上次精读未成功，请明确选择“重试精读”。')
             data = {'paper_title': paper['title'], 'version_id': paper.get('version_id'),
                     'prompt_bindings': bindings, 'document_kinds': kinds}
+            if completed_reading(store, paper, db):
+                if previous:
+                    db.execute('UPDATE reading_queue SET payload=? WHERE id=?', (dumps(data), qid))
+                document_requests.append((paper, kinds))
+                result.append(qid)
+                continue
             db.execute('INSERT OR IGNORE INTO reading_queue(id,paper_id,payload,created_at) VALUES(?,?,?,?)', (qid, pid, dumps(data), now()))
             if previous and (previous['cancelled_at'] or previous['purged_at'] or (payload.retry and previous['status'] in ('failed', 'cancelled', 'partial'))):
                 db.execute('UPDATE reading_queue SET job_id=NULL,cancelled_at=NULL,payload=?,created_at=? WHERE id=?', (dumps(data), now(), qid))
             result.append(qid)
+    if document_requests:
+        from .documents.queue import enqueue
+        for paper, requested_kinds in document_requests:
+            if requested_kinds:
+                enqueue(store, today(), [paper], requested_kinds, restart_cancelled=True)
     return {'queued': len(result), 'ids': result}
 
 
@@ -116,15 +128,20 @@ def list_readings(store):
         if pid in seen:
             continue
         seen.add(pid)
-        if row['purged_at']:
-            continue
         record = items.get(pid, {})
+        if row['purged_at']:
+            if record:
+                items[pid] = {**record, 'document_kinds': data['document_kinds']}
+            continue
         if row['cancelled_at']:
             if not record:
                 items[pid] = {'paper_id': pid, 'paper_title': data['paper_title'], 'status': 'cancelled', 'error': '已取消排队，或论文版本已更新；可在论文库重新选择。', 'created_at': row['created_at']}
             continue
-        items[pid] = {**record, 'paper_id': pid, 'paper_title': data['paper_title'], 'status': row['status'] or 'queued',
-                      'error': row['error'] or record.get('error'), 'queue_id': row['id'], 'job_id': row['job_id'],
+        status = row['status'] or 'queued'
+        if record.get('status') == 'completed' and status not in ('queued', 'running'):
+            status = 'completed'
+        items[pid] = {**record, 'paper_id': pid, 'paper_title': data['paper_title'], 'status': status,
+                      'error': None if status == 'completed' else row['error'] or record.get('error'), 'queue_id': row['id'], 'job_id': row['job_id'],
                       'document_kinds': data['document_kinds'], 'created_at': row['created_at']}
     return list(items.values())
 

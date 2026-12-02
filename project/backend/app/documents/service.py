@@ -14,88 +14,8 @@ from ..settings import atomic_json, config, dumps, now
 from . import templates
 from .render import bundle_source, compile_pdf, engine_status, render_tex
 
-SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['title', 'paragraphs', 'citations', 'notes'], 'properties': {
-    'title': {'type': 'string', 'maxLength': 160},
-    'paragraphs': {'type': 'array', 'minItems': 1, 'maxItems': 20, 'items': {'type': 'object', 'additionalProperties': False,
-        'required': ['source_id', 'text'], 'properties': {'source_id': {'type': 'string'}, 'text': {'type': 'string', 'minLength': 1, 'maxLength': 18000}}}},
-    'citations': {'type': 'array', 'minItems': 1, 'maxItems': 20, 'items': {'type': 'object', 'additionalProperties': False,
-        'required': ['source_id', 'quote'], 'properties': {'source_id': {'type': 'string'}, 'quote': {'type': 'string', 'minLength': 20, 'maxLength': 240}}}},
-    'notes': {'type': 'array', 'maxItems': 12, 'items': {'type': 'string', 'maxLength': 1000}},
-}}
-
-
-def document_chunks(units, kind):
-    """Keep translation granular; group adjacent pages for coherent summaries."""
-    limit = {'translation': 2200, 'explanation': 12000, 'slides': 24000}[kind]
-    parts = analysis._chunks(units, limit=limit)
-    if kind == 'translation': return parts
-    groups, current = [], []
-    length = 0
-    for part in parts:
-        if current and length + len(part['text']) + 2 > limit:
-            groups.append(current); current = []; length = 0
-        current.append(part); length += len(part['text']) + 2
-    if current: groups.append(current)
-    return [{'id': f'source-{i:03d}', 'heading': f'正文部分 {i}',
-             'locator': '；'.join(p['locator'] for p in group),
-             'source_url': group[0].get('source_url'), 'text': '\n\n'.join(p['text'] for p in group)}
-            for i, group in enumerate(groups, 1)]
-
-
-def validate_result(value, source, kind):
-    # Preserve short translated headings/sentences by joining an adjacent
-    # paragraph from the same source. Empty redundant citation fields carry
-    # no content; all nonempty/unknown fields still fail the strict schema.
-    if isinstance(value, dict) and isinstance(value.get('paragraphs'), list):
-        paragraphs = value['paragraphs']
-        for paragraph in paragraphs:
-            if isinstance(paragraph, dict) and paragraph.get('citations') == []:
-                paragraph.pop('citations')
-        i = 0
-        while i < len(paragraphs):
-            paragraph = paragraphs[i]
-            if isinstance(paragraph, dict) and isinstance(paragraph.get('text'), str) and 0 < len(paragraph['text']) < 20:
-                neighbor = i + 1 if i + 1 < len(paragraphs) else i - 1
-                other = paragraphs[neighbor] if neighbor >= 0 else None
-                if (isinstance(other, dict) and set(paragraph) == set(other) == {'source_id', 'text'}
-                        and paragraph['source_id'] == other['source_id'] == source['id']
-                        and isinstance(other['text'], str) and len(other['text']) + len(paragraph['text']) + 2 <= 18000):
-                    if neighbor > i: other['text'] = paragraph['text'] + '\n\n' + other['text']
-                    else: other['text'] += '\n\n' + paragraph['text']
-                    paragraphs.pop(i)
-                    i = max(0, i - 1)
-                    continue
-            i += 1
-    if isinstance(value, dict) and isinstance(value.get('citations'), list):
-        verified, unmatched = [], []
-        for citation in value['citations']:
-            if (isinstance(citation, dict) and set(citation) == {'quote', 'source_id'}
-                    and isinstance(citation.get('quote'), str) and 20 <= len(citation['quote']) <= 2000
-                    and citation.get('source_id') == source['id']):
-                matched = analysis.source_quote(citation['quote'], source['text'])
-                if matched is not None:
-                    verified.append({**citation, 'quote': matched[:240]})
-                else: unmatched.append(citation)
-            else: verified.append(citation)  # Invalid shape/source still fails below.
-        if unmatched:
-            if not verified:
-                raise templates.DocumentError('模型证据摘录与原文不匹配。')
-            value['citations'] = verified
-            if isinstance(value.get('notes'), list) and len(value['notes']) < 12:
-                value['notes'].append('无法与原文对应的模型引用已排除，仅保留经正文校验的摘录；解读观点未经独立学术审核。')
-        elif verified: value['citations'] = verified
-    jsonschema.validate(value, SCHEMA)
-    if {p['source_id'] for p in value['paragraphs']} != {source['id']} or {p['source_id'] for p in value['citations']} != {source['id']}:
-        raise templates.DocumentError('模型返回未知来源或遗漏已请求的段落。')
-    for citation in value['citations']:
-        matched = analysis.source_quote(citation['quote'], source['text'])
-        if matched is None:
-            raise templates.DocumentError('模型证据摘录与原文不匹配。')
-        citation['quote'] = matched[:240]
-    jsonschema.validate(value, SCHEMA)
-    if kind == 'translation' and sum(len(p['text']) for p in value['paragraphs']) < min(100, len(source['text']) * .18):
-        raise templates.DocumentError('译文过短，不能用摘要替代已请求段落。')
-    return value
+from .content import SCHEMA, document_chunks, validate_result
+from .cache import content_key, load_content, save_content
 
 
 def _record_task(store, job, owner, payload):
@@ -119,7 +39,11 @@ def list_documents(store, paper_id):
         items = [decode(r['payload']) for r in db.execute("SELECT payload FROM document_artifacts WHERE paper_id=? AND NOT EXISTS(SELECT 1 FROM document_library m WHERE m.id='deep_'||document_artifacts.id AND m.deleted_at IS NOT NULL) ORDER BY created_at DESC", (paper_id,)).fetchall()]
         tasks = [decode(r['payload']) for r in db.execute("SELECT payload FROM document_tasks WHERE paper_id=? AND NOT EXISTS(SELECT 1 FROM document_library m WHERE m.id='deep_'||json_extract(document_tasks.payload,'$.id') AND m.deleted_at IS NOT NULL) ORDER BY updated_at DESC", (paper_id,)).fetchall()]
     artifact_ids = {i['id'] for i in items}
-    items += [t for t in tasks if t['id'] not in artifact_ids and t.get('status') != 'completed']
+    latest_tasks = {}
+    for task in tasks:
+        latest_tasks.setdefault(task['kind'], task)
+    items += [t for t in latest_tasks.values() if t['id'] not in artifact_ids and t.get('status') != 'completed'
+              and not any(a['kind'] == t['kind'] and a.get('created_at', '') >= t.get('created_at', '') for a in items)]
     return {'items': [downloads(item) for item in items]}
 
 
@@ -208,19 +132,10 @@ def run_document_job(store, job, owner):
         model_id = {**{k: status.get(k) for k in ('mode', 'model')}, 'base_url': model_snapshot.base_url}
         for index, source in enumerate(chunks):
             check()
-            key = templates.digest({'schema': SCHEMA, 'template': template['content_hash'], 'source': source, 'model': model_id})
+            key = content_key(template, source, model_id)
             cached = cache / (key[:32] + '.json')
-            if not cached.exists():
-                # Schema v1 required 20 characters per paragraph, which rejects
-                # valid short translated headings. Reuse its paid content.
-                legacy_schema = json.loads(dumps(SCHEMA))
-                legacy_schema['properties']['paragraphs']['items']['properties']['text']['minLength'] = 20
-                legacy_key = templates.digest({'schema': legacy_schema, 'template': template['content_hash'], 'source': source, 'model': model_id})
-                legacy = cache / (legacy_key[:32] + '.json')
-                if legacy.exists(): cached = legacy
-            if cached.exists():
-                result = validate_result(decode(cached.read_text(encoding='utf-8')), source, kind)
-            else:
+            result = load_content(store.root, work, request.get('resume_from_job_id'), template, source, model_id, kind)
+            if result is None:
                 with store.connect() as db:
                     uncertain = db.execute("SELECT 1 FROM job_events WHERE job_id=? AND message='模型调用开始' AND json_extract(data,'$.call_id')=? LIMIT 1", (job['id'], key[:32])).fetchone()
                 if uncertain and 'worker lease expired' in (job.get('error') or ''):
@@ -241,7 +156,7 @@ def run_document_job(store, job, owner):
                 check()
                 atomic_json(cached.with_suffix('.response.json'), {'result': result, 'usage': usage})
                 validate_result(result, source, kind)
-                atomic_json(cached, result)
+            save_content(store.root, work, key, result)
             outputs.append({'source': source, 'result': result})
             current['completed_chunks'] = len(outputs)
             checkpoint('文档：分块结果已缓存')
@@ -302,8 +217,13 @@ def run_document_job(store, job, owner):
     except InterruptedError:
         store.finish(job['id'], 'cancelled' if store.cancelled(job['id'], owner) else 'failed', '文档任务已停止；已有分块和文档保留。', owner=owner)
     except Exception as exc:
+        if isinstance(exc, jsonschema.ValidationError):
+            field = '.'.join(str(part) for part in exc.absolute_path) or '文档内容'
+            reason = f'模型返回格式不符合要求：{field}（{exc.validator}）。已保留可复用结果，可重试生成。'
+        else:
+            reason = str(exc) if isinstance(exc, templates.DocumentError) else '文档生成失败；模型结果、正文或编译配置未通过验证。'
         item.update(status='pending' if isinstance(exc, templates.DocumentError) and exc.status_code == 503 else 'failed',
-                    error=str(exc) if isinstance(exc, templates.DocumentError) else '文档生成失败；模型结果、正文或编译配置未通过验证。')
+                    error=reason, coverage={'completed_chunks': current.get('completed_chunks', 0), 'total_chunks': len(current.get('chunks', []))})
         if item['status'] == 'pending' and (work / 'document.tex').is_file():
             # A local compiler failure must not hide already validated content.
             # Expose source only; a failed/stale PDF is never downloadable.

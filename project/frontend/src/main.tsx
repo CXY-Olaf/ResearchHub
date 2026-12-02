@@ -18,6 +18,7 @@ import './coarse-review.css'
 import './settings.css'
 import './ui-system.css'
 import './task-workspace.css'
+import './collection-toolbar.css'
 import { initializeTheme } from './theme-preferences'
 
 initializeTheme()

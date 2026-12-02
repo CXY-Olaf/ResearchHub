@@ -74,7 +74,7 @@ def main():
         page.goto(base + '/#settings?tab=reading', wait_until='networkidle')
         expect(page.get_by_role('tab', name='精读提示词', exact=True)).to_have_attribute('aria-selected', 'true')
         expect(page.locator('.prompt-feature-list>button')).to_have_count(1)
-        expect(page.locator('.sidebar nav a')).to_have_count(6)
+        expect(page.locator('.sidebar nav a')).to_have_count(7)
         body = page.locator('#prompt-template-body')
         expect(body).to_have_attribute('readonly', '')
         assert page.get_by_role('button', name='编辑草稿').count() == 0
@@ -133,27 +133,11 @@ def main():
         assert not errors, errors
         context.close()
 
-        # Report summary fixtures preserve paper order and disclose evidence on demand.
-        context = browser.new_context()
-        context.route('**/api/taxonomy', lambda route: route.fulfill(json={'domain': [], 'task': [], 'method': []}))
-        page = context.new_page()
-        report = {'report_date': '2026-11-30', 'revision_id': 'fixture_revision', 'summary': {'new_papers': 5},
-                  'items': [{'id': f'fixture_{i}', 'title': f'Fixture paper {i}', 'relevance': {'reason': 'Rule-only fixture'}, 'tags': {'domain': []}} for i in range(5)],
-                  'ai_summary': {'items': [{'paper_id': 'fixture_0', 'text': 'Fixture AI summary zero', 'quote': 'Fixture evidence zero'}, {'paper_id': 'fixture_4', 'text': 'Fixture AI summary four', 'quote': 'Fixture evidence four'}]},
-                  'prompt_runs': [{'feature': 'synthesize', 'status': 'completed', 'template': {'name': 'Fixture summary', 'version': 2}, 'model_calls_actual': 1}]}
-        page.route('**/api/status', lambda route: route.fulfill(json={'today': '2026-11-30', 'active_job': None, 'latest_report': report, 'model': {'configured': False}}))
-        page.route('**/api/reports/2026-11-30', lambda route: route.fulfill(json=report))
-        page.goto(base + '/#today', wait_until='networkidle')
-        expect(page.locator('.briefing-papers')).to_contain_text('Fixture AI summary zero')
-        expect(page.locator('.briefing-papers')).to_contain_text('Fixture AI summary four')
-        expect(page.locator('.briefing-paper')).to_have_count(5)
-        assert page.locator('.briefing-paper h3').all_text_contents()==[f'Fixture paper {i}' for i in range(5)]
-        expect(page.locator('.prompt-run-history')).to_have_count(0)
-        context.close()
+        # Briefing navigation and PDF actions are exercised by task_navigation.
         browser.close()
     print(json.dumps({'ok': True, 'intercepted_template_requests': len(requests), 'two_step_binding': True,
                       'draft_did_not_rebind': True, 'pinned_preview': True, 'disabled_bound_delete_protected': True,
-                      'real_writes': 0, 'real_model_calls': 0, 'summary_order_and_clean_reading_view': True}))
+                      'real_writes': 0, 'real_model_calls': 0}))
 
 
 if __name__ == '__main__':

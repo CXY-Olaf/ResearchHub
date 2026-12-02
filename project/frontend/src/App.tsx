@@ -5,7 +5,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, patch, post, jobKey } from './api'
 import type { HubStatus, Job, Obj, Report, Tag, Taxonomy, Work } from './types'
-import { array, elapsed, fmtDate, isActive, label, parseRoute, safeUrl, textValue } from './utils'
+import { array, elapsed, fmtDate, isActive, label, parseRoute, safeUrl, textValue, routeId } from './utils'
 import ModelConfigPage from './ModelConfigPage'
 import { Today, Archive } from './BriefingPages'
 import HelpPage from './HelpPage'
@@ -45,14 +45,14 @@ function External({ href, children }: { href?: string; children: ReactNode }) { 
 function Heading({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) { return <header className="page-heading"><div>{eyebrow && <p className="eyebrow">{eyebrow}</p>}<h1>{title}</h1></div>{children}</header> }
 
 function JobProgress({ job, onCancel, compact = false }: { job: Job; onCancel: (id: string) => void; compact?: boolean }) {
-  const stage = stageNames[job.stage] || job.stage || '等待 worker'
+  const stage = stageNames[job.stage] || label(job.stage || 'queued')
   const incremental = job.checkpoint?.incremental ?? (job.kind === 'daily' && job.request?.refresh)
   const progressStages = incremental ? ['检查来源更新', '处理变化资料', '保存当天修订'] : job.kind === 'import' ? ['读取上传 PDF', '补全论文来源', '论文粗读', '整理粗读标签', '保存上传粗读', '归档完成'] : job.kind === 'reading' ? ['等待处理', '重点精读', '精读结果保存'] : stages
   const idx = incremental ? (/完成|归档|保存|生成汇报/.test(stage) ? 2 : /检索|等待|queued/.test(stage) ? 0 : 1) : progressStages.indexOf(stage)
   if (compact) return <section className="job-progress compact-progress" aria-live="polite"><div><Badge value={job.status} /><strong>{stage}</strong><span className="muted">{elapsed(job.started_at || job.created_at, job.finished_at)}</span></div><a href={`#tasks?job=${encodeURIComponent(job.id)}`}>查看任务</a>{job.error && <p className="error-text">{job.error}</p>}</section>
   return <section className="job-progress" aria-label="任务进度" aria-live="polite">
     {job.kind === 'historical' && <p className="muted">{isActive(job) ? '正在执行历史回查' : '历史回查记录'}{job.checkpoint?.preferences?.history_days ? ` · 回查 ${job.checkpoint.preferences.history_days} 天` : ''}</p>}
-    <div className="section-title"><div><Badge value={job.cancel_requested ? 'cancel_requested' : job.status} /> <strong>{stage}</strong><span className="muted"> · {elapsed(job.started_at || job.created_at, job.finished_at)}</span></div>{isActive(job) && <button className="button small quiet" disabled={Boolean(job.cancel_requested)} onClick={() => onCancel(job.id)}>{job.cancel_requested ? '等待安全停止' : '取消任务'}</button>}</div>
+    <div className="section-title"><div><Badge value={job.cancel_requested ? 'cancel_requested' : job.status} /> <strong>{stage}</strong><span className="muted"> · {elapsed(job.started_at || job.created_at, job.finished_at)}</span></div>{isActive(job) && <button className="button small quiet" disabled={Boolean(job.cancel_requested)} onClick={() => onCancel(job.id)}>{job.cancel_requested ? '停止中…' : '停止'}</button>}</div>
     {incremental && <p className="small-muted">增量检查：保留已有日报、精读和文档，只处理新增或变化的资料。</p>}
     <ol className="stages">{progressStages.map((s, i) => <li key={s} className={i < idx ? 'done' : i === idx ? 'current' : ''}>{i < idx ? <Icon name="check" /> : <span className="stage-dot" />}{s}</li>)}</ol>
     <div className="counts">{Object.entries(job.counts || {}).map(([k, v]) => <span key={k}>{label(k)} <strong>{textValue(v)}</strong></span>)}</div>
@@ -87,7 +87,7 @@ export default function App() {
   const [version, setVersion] = useState(0)
   const [desktopAction, setDesktopAction] = useState<'restart' | 'quit' | null>(null)
   const posting = useRef(false)
-  useEffect(() => { const change = () => { setRoute(parseRoute()); setActionError(''); setNotice('') }; window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change) }, [])
+  useEffect(() => { const change = () => { const next = parseRoute(); if (window.location.hash.startsWith('#papers?') && new URLSearchParams(window.location.hash.split('?')[1]).get('tab') === 'tasks') window.history.replaceState(null, '', '#tasks' + (next.query ? '?' + next.query : '')); setRoute(next); setActionError(''); setNotice('') }; change(); window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change) }, [])
   const refresh = useCallback(async () => { try { setStatus(await api<HubStatus>('/status')); setNetworkError('') } catch (e) { setNetworkError((e as Error).message) } }, [])
   useEffect(() => { if (desktopAction) return; refresh(); api<Taxonomy>('/taxonomy').then(t => setTaxonomy({ ...emptyTaxonomy, ...t })).catch(e => setActionError(e.message)); const timer = setInterval(refresh, 2500); return () => clearInterval(timer) }, [refresh, desktopAction])
   const run = useCallback(async (operation: () => Promise<any>, success?: string) => {
@@ -123,10 +123,10 @@ export default function App() {
         {status?.active_job && !['today', 'tasks'].includes(route.page) && <JobProgress job={status.active_job as Job} onCancel={cancelJob} compact />}
         {route.page === 'today' && <Today status={status} {...common} createJob={createJob} cancelJob={cancelJob} startHistory={days => createJob('historical', true, undefined, days)} />}
         {route.page === 'archive' && (new URLSearchParams(route.query).get('date') ? <Archive {...common} /> : <><Heading eyebrow="" title="历史任务" /><TaskHistoryPage version={version} initialView="finished" onInspect={id => { window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'archive' }} onCancel={cancelJob} onRetry={retryJob} /></>)}
-        {route.page === 'history' && <HistoryReportPage {...common} id={decodeURIComponent(route.id)} />}
+        {route.page === 'history' && <HistoryReportPage {...common} id={routeId(route.id)} />}
         {route.page === 'documents' && <DocumentsPage />}
         {route.page === 'papers' && <><Heading eyebrow="" title="论文库" /><Library {...common} version={version + Number(status?.active_job?.kind === 'import')} query={route.query} /></>}
-        {route.page === 'paper' && <PaperDetail {...common} id={decodeURIComponent(route.id)} createJob={createJob} />}
+        {route.page === 'paper' && <PaperDetail key={`${route.id}?${route.query}`} {...common} id={routeId(route.id)} createJob={createJob} />}
         {route.page === 'tasks' && <><Heading eyebrow="" title="任务进度" /><Tasks version={version} cancelJob={cancelJob} retryJob={retryJob} activeJob={status?.active_job as Job | undefined} /></>}
         {route.page === 'help' && <HelpPage />}
         {route.page === 'api' && <ModelConfigPage version={version} run={run} busy={busy} />}
@@ -146,7 +146,7 @@ function PaperDetail({ id, taxonomy, run, busy, version, createJob }: Common & {
   const [notes, setNotes] = useState('')
   const [readingStatus, setReadingStatus] = useState('unread')
   const [manualTags, setManualTags] = useState<Record<string, string[]>>({})
-  const [editingTags, setEditingTags] = useState(false)
+  const [editingTags, setEditingTags] = useState(() => new URLSearchParams(parseRoute().query).get('edit') === '1')
   useEffect(() => { let live = true; setPaper(null); setError(''); api<Work>(`/papers/${encodeURIComponent(id)}`).then(p => { if (live) { setPaper(p); setNotes(p.annotation?.notes || ''); setReadingStatus(p.annotation?.reading_status || 'unread'); setManualTags({ ...(p.tags || {}), ...(p.annotation?.manual_tags || {}) }) } }).catch(e => { if (live) setError(e.message) }); return () => { live = false } }, [id, version])
   const save = async (includeTags = false) => { const p = await run(() => patch(`/papers/${encodeURIComponent(id)}/annotation`, { notes, reading_status: readingStatus, ...(includeTags ? { manual_tags: manualTags } : {}) }), '论文标记与笔记已保存。'); if (p) { setPaper(p); setEditingTags(false) } }
   const toggle = (axis: string, tag: string) => setManualTags(current => ({ ...current, [axis]: (current[axis] || []).includes(tag) ? current[axis].filter(v => v !== tag) : [...(current[axis] || []), tag] }))
@@ -187,6 +187,6 @@ function Tasks({ version, cancelJob, retryJob, activeJob }: { version: number; c
     return () => { live = false; clearInterval(timer) }
   }, [selected, version])
   return <><TaskHistoryPage version={version} initialView="active" onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
-    {((detail && isActive(detail)) || detailError) && <section id="task-inspection" aria-label="已选任务详情"><div className="section-title"><h2>任务详情</h2><button className="text-button" onClick={() => { setSelected(''); window.location.hash = 'tasks' }}>收起</button></div>{detailError && <p className="error-text" role="alert">{detailError}</p>}{detail && (isActive(detail) ? <JobProgress job={detail} onCancel={cancelJob} /> : <><TaskFiles task={{ ...detail, record_date: detail.report_date, report_revision: detail.coarse_report?.revision_id, reviewed_count: detail.coarse_report?.reviewed_count }} onError={setDetailError} /><details className="task-run-details"><summary>运行详情</summary><JobProgress job={detail} onCancel={cancelJob} /></details></>)}</section>}
+    {(detail || detailError) && <section id="task-inspection" className="task-outcome" aria-label="所选任务"><div className="section-title"><h2>{detail && isActive(detail) ? '任务进度' : '任务结果'}</h2><button className="text-button" onClick={() => { setSelected(''); window.location.hash = 'tasks' }}>收起</button></div>{detailError && <p className="error-text" role="alert">{detailError}</p>}{detail && (isActive(detail) ? <JobProgress job={detail} onCancel={cancelJob} /> : <><span>{label(detail.status)}</span>{detail.error && <p className="error-text">{detail.error}</p>}<div className="inline-actions"><TaskFiles task={{ ...detail, record_date: detail.report_date, report_revision: detail.coarse_report?.revision_id, reviewed_count: detail.coarse_report?.reviewed_count }} onError={setDetailError} />{detail.paper_id && <a className="button small" href={`#paper/${encodeURIComponent(detail.paper_id)}`}>查看论文</a>}{['failed','partial','cancelled'].includes(detail.status) && <button className="button primary small" onClick={() => retryJob(detail.id)}>重试</button>}</div></>)}</section>}
   </>
 }

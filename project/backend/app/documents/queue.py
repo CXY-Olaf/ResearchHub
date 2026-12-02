@@ -28,7 +28,14 @@ def enqueue(store, day, papers, kinds=KINDS, *, restart_cancelled=False):
                 raise templates.DocumentError('请先在论文库完成这篇论文的精读，再生成文档。', 409)
             db.execute('INSERT OR IGNORE INTO document_queue(id,report_date,paper_id,kind,payload,created_at) VALUES(?,?,?,?,?,?)', record)
             if restart_cancelled:
-                db.execute('UPDATE document_queue SET job_id=NULL,cancelled_at=NULL WHERE id=? AND (cancelled_at IS NOT NULL OR EXISTS(SELECT 1 FROM task_history h WHERE h.job_id=document_queue.job_id AND h.purged_at IS NOT NULL))', (record[0],))
+                previous = db.execute('SELECT q.job_id,q.cancelled_at,j.status,h.deleted_at,h.purged_at FROM document_queue q LEFT JOIN jobs j ON j.id=q.job_id LEFT JOIN task_history h ON h.job_id=q.job_id WHERE q.id=?', (record[0],)).fetchone()
+                if previous and not previous['job_id']:
+                    prior = db.execute('SELECT q.job_id,q.cancelled_at,j.status,h.deleted_at,h.purged_at FROM document_queue q LEFT JOIN jobs j ON j.id=q.job_id LEFT JOIN task_history h ON h.job_id=q.job_id WHERE q.paper_id=? AND q.kind=? AND q.job_id IS NOT NULL AND json_extract(q.payload,\'$.paper.version_id\') IS ? AND json_extract(q.payload,\'$.template_id\')=? AND json_extract(q.payload,\'$.template_version\')=? ORDER BY q.created_at DESC LIMIT 1', (record[2], record[3], decode(record[4])['paper'].get('version_id'), decode(record[4])['template_id'], decode(record[4])['template_version'])).fetchone()
+                    if prior: previous = prior
+                removed_output = previous and previous['job_id'] and db.execute("SELECT 1 FROM document_artifacts a JOIN document_library m ON m.id='deep_'||a.id WHERE a.job_id=? AND m.deleted_at IS NOT NULL", (previous['job_id'],)).fetchone()
+                if previous and previous['status'] not in ('queued', 'running') and (removed_output or previous['cancelled_at'] or previous['deleted_at'] or previous['purged_at'] or previous['status'] in ('failed', 'partial', 'cancelled')):
+                    payload = {**decode(record[4]), 'resume_from_job_id': previous['job_id']}
+                    db.execute('UPDATE document_queue SET job_id=NULL,cancelled_at=NULL,payload=?,created_at=? WHERE id=?', (dumps(payload), now(), record[0]))
     return {'queued': len(records), 'ids': [record[0] for record in records]}
 
 
@@ -53,6 +60,8 @@ def dispatch(store):
                        'document_template_version': data['template_version'], 'idempotency_key': row['id'] + ':' + jid.removeprefix('job_'),
                        'document_paper_snapshot': data['paper']}
             request['complete_document'] = True
+            if data.get('resume_from_job_id'):
+                request['resume_from_job_id'] = data['resume_from_job_id']
             db.execute('INSERT INTO jobs(id,report_date,kind,paper_id,status,idempotency_key,request,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
                        (jid, row['report_date'], 'document', row['paper_id'], 'queued', request['idempotency_key'], dumps(request), now(), now()))
             db.execute('UPDATE document_queue SET job_id=? WHERE id=?', (jid, row['id']))

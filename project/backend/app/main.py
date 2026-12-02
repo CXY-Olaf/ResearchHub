@@ -273,6 +273,10 @@ def cancel(request: Request, jid: str):
 @app.post('/api/jobs/{jid}/retry', response_model=JobResponse)
 def retry(request: Request, jid: str):
     s = store(request)
+    from .task_lifecycle import retry_removed
+    recovered = retry_removed(request, jid)
+    if recovered is not None:
+        return recovered
     with s.connect(True) as db:
         history_guard(db, jid, retrying=True)
         job = s.job(jid, db)

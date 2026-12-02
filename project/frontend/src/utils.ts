@@ -41,9 +41,17 @@ export const safeUrl = (v?: string): string | undefined => {
 }
 export const manualLinkHref = (href?: string): string | undefined => href?.startsWith('#') ? href : safeUrl(href)
 export const parseRoute = () => {
-  const [path, query = ''] = window.location.hash.slice(1).split('?')
-  return { page: path?.split('/')[0] || 'today', id: path?.slice(path.indexOf('/') + 1) || '', query }
+  const hash = window.location.hash.slice(1), marker = hash.indexOf('?')
+  const path = marker < 0 ? hash : hash.slice(0, marker), query = marker < 0 ? '' : hash.slice(marker + 1)
+  const slash = path.indexOf('/')
+  let page = (slash < 0 ? path : path.slice(0, slash)) || 'today'
+  const id = slash < 0 ? '' : path.slice(slash + 1)
+  const params = new URLSearchParams(query)
+  if (page === 'papers' && params.get('tab') === 'tasks') { page = 'tasks'; params.delete('tab') }
+  if (!['today', 'tasks', 'archive', 'history', 'documents', 'papers', 'paper', 'api', 'settings', 'help'].includes(page)) page = 'today'
+  return { page, id, query: params.toString() }
 }
+export const routeId = (id: string): string => { try { return decodeURIComponent(id) } catch { return id } }
 
 export function splitReportItems(items: Work[], featuredCount?: unknown) {
   const count = typeof featuredCount === 'number' && Number.isInteger(featuredCount)

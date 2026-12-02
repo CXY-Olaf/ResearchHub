@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { post } from './api'
+import { post, jobKey } from './api'
 import { fmtDate, label } from './utils'
 import type { Obj } from './types'
 
@@ -15,7 +15,7 @@ export default function DocumentResults({ items, onChanged, compact = false }: {
     try {
       if (operation === 'folder') { const result = await post(`/documents/${item.id}/open-folder`); setMessage(`文件夹：${result.path}`) }
       else if (operation === 'cancel') await post(`/document-queue/${item.queue_id}/cancel`)
-      else await post(`/jobs/${item.job_id}/retry`)
+      else await post(`/papers/${item.paper_id}/documents/queue`, { kind: item.kind, idempotency_key: jobKey() })
       onChanged?.()
     } catch (e) { setError((e as Error).message) } finally { setBusy('') }
   }
@@ -28,8 +28,8 @@ export default function DocumentResults({ items, onChanged, compact = false }: {
     <div className="inline-actions">
       {download(item.downloads?.pdf) && <a className="button primary small" href={download(item.downloads.pdf)} download>下载{item.kind === 'slides' ? '演示稿 PDF' : 'PDF'}</a>}
       {Object.keys(item.downloads || {}).length > 0 && <button className="button small" disabled={Boolean(busy)} onClick={() => action(item, 'folder')}>打开所在文件夹</button>}
-      {item.job_id && !item.job_purged && ['failed', 'cancelled', 'partial'].includes(item.job_status) && <button className="button small" disabled={Boolean(busy)} onClick={() => action(item, 'retry')}>继续生成 / 重试</button>}
-      {item.queue_id && ['queued', undefined, null].includes(item.job_status) && <button className="text-button" disabled={Boolean(busy)} onClick={() => action(item, 'cancel')}>取消排队</button>}
+      {item.paper_id && ['failed', 'cancelled', 'partial'].includes(item.job_status || item.status) && <button className="button small" disabled={Boolean(busy)} onClick={() => action(item, 'retry')}>重试生成</button>}
+      {item.queue_id && ['queued', undefined, null].includes(item.job_status) && <button className="text-button" disabled={Boolean(busy)} onClick={() => action(item, 'cancel')}>停止</button>}
     </div>
     {(download(item.downloads?.tex) || download(item.downloads?.source) || (item.job_id && !item.job_purged)) && <details className="document-more"><summary>源码与记录</summary><div className="inline-actions">{download(item.downloads?.tex) && <a href={download(item.downloads.tex)} download>下载可编辑 .tex</a>}{download(item.downloads?.source) && <a href={download(item.downloads.source)} download>下载完整源码包</a>}{item.job_id && !item.job_purged && <a href={`#papers?tab=tasks&job=${encodeURIComponent(item.job_id)}`}>查看任务记录</a>}</div></details>}
     {!Object.keys(item.downloads || {}).length && !['queued', 'running'].includes(item.job_status || item.status) && <p className="small-muted">尚无可下载文件，请查看上方原因后重试。</p>}

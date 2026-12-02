@@ -16,8 +16,22 @@ COLORS = {'blue': '004098', 'green': '176855', 'slate': '354456'}
 
 def escape(value):
     mapping = {'\\': r'\textbackslash{}', '{': r'\{', '}': r'\}', '$': r'\$', '&': r'\&', '#': r'\#',
-               '%': r'\%', '_': r'\_', '~': r'\textasciitilde{}', '^': r'\textasciicircum{}'}
-    return ''.join(mapping.get(c, c) for c in str(value) if c in '\n\t' or ord(c) >= 32).replace('\r', '')
+               '%': r'\%', '_': r'\_', '~': r'\textasciitilde{}', '^': r'\textasciicircum{}',
+               '\ufffd': '〔原文缺字〕'}
+    def glyph(c):
+        n = ord(c)
+        if 0x2300 <= n <= 0x27bf:
+            return r'{\researchmarks ' + c + '}'
+        if 0x1e00 <= n <= 0x1fff:
+            return r'{\researchletters ' + c + '}'
+        if 0x370 <= n <= 0x3ff or 0x2070 <= n <= 0x22ff or 0x1d400 <= n <= 0x1d7ff or c in '′″‴':
+            return r'{\researchsymbols ' + c + '}'
+        return mapping.get(c, c)
+    text = str(value).replace('\u00a0', ' ')
+    breaks = {i for match in re.finditer(r'[A-Za-z0-9_./:+=-]{35,}', text)
+              for i in range(match.start() + 12, match.end(), 12)}
+    return ''.join((r'\allowbreak{}' if i in breaks else '') + glyph(c)
+                   for i, c in enumerate(text) if c in '\n\t' or ord(c) >= 32).replace('\r', '')
 
 
 def engine_status():
@@ -50,6 +64,9 @@ def render_tex(paper, template, outputs, coverage):
                   r'\usepackage[margin=24mm]{geometry}', r'\usepackage{enumitem}',
                   r'\setlength{\parskip}{0.6em}', r'\setlength{\emergencystretch}{3em}']
     lines += [r'\usepackage{xcolor}', r'\usepackage{hyperref}',
+              r'\IfFontExistsTF{Cambria Math}{\newfontfamily\researchsymbols{Cambria Math}}{\newfontfamily\researchsymbols{Latin Modern Math}}',
+              r'\IfFontExistsTF{Segoe UI Symbol}{\newfontfamily\researchmarks{Segoe UI Symbol}}{\IfFontExistsTF{DejaVu Sans}{\newfontfamily\researchmarks{DejaVu Sans}}{\let\researchmarks\researchsymbols}}',
+              r'\IfFontExistsTF{Segoe UI}{\newfontfamily\researchletters{Segoe UI}}{\IfFontExistsTF{DejaVu Serif}{\newfontfamily\researchletters{DejaVu Serif}}{\let\researchletters\researchsymbols}}',
               rf'\definecolor{{themecolor}}{{HTML}}{{{COLORS[layout["accent"]]}}}',
               r'\hypersetup{colorlinks=true,urlcolor=themecolor,linkcolor=themecolor}',
               r'\title{' + escape(title) + '}', r'\author{研究工作台}', r'\date{' + escape(label) + '}', r'\begin{document}']
@@ -78,7 +95,7 @@ def render_tex(paper, template, outputs, coverage):
         paragraphs = result['paragraphs']
         if slides:
             for page, text in enumerate(_parts('\n'.join(p['text'] for p in paragraphs), 380), 1):
-                lines += [r'\begin{frame}{' + escape(heading[:90]) + '}', r'\small']
+                lines += [r'\begin{frame}[allowframebreaks]{' + escape(heading[:90]) + '}', r'\small']
                 for point in _parts(text, 120):
                     lines += [r'\par\medskip ' + escape(point)]
                 lines += [r'\vfill{\tiny 来源：' + escape(source_label(source)) + '}',
@@ -98,7 +115,7 @@ def render_tex(paper, template, outputs, coverage):
             evidence_lines.append(escape(source_label(source)) + ': ' + escape(citation['quote']))
     if slides:
         for i in range(0, len(evidence_lines), 3):
-            lines += [r'\begin{frame}{来源证据}', r'\scriptsize', r'\par\medskip '.join(evidence_lines[i:i+3]), r'\end{frame}']
+            lines += [r'\begin{frame}[allowframebreaks]{来源证据}', r'\scriptsize', r'\par\medskip '.join(evidence_lines[i:i+3]), r'\end{frame}']
     else:
         lines += [r'\section{来源证据索引}', *[line + r'\par' for line in evidence_lines]]
     lines += [r'\end{document}', '']

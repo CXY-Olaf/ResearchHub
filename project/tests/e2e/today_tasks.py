@@ -91,8 +91,11 @@ def main():
             expect(page.get_by_role('heading',name='文档库',exact=True)).to_be_visible()
             expect(page.locator('.document-library').get_by_role('button',name='下载',exact=True)).to_have_count(3)
             assert not page.get_by_text('还没有选择精读论文',exact=True).count()
-            page.get_by_role('link',name='精读生成',exact=True).click()
-            expect(page.get_by_text('暂无精读文件',exact=True)).to_be_visible()
+            assert not page.get_by_role('link',name='全部文档',exact=True).count()
+            assert not page.get_by_role('link',name='精读生成',exact=True).count()
+            page.get_by_role('combobox',name='文档类型').select_option('deep')
+            page.goto(base+'/#documents?kind=deep')
+            expect(page.get_by_role('combobox',name='文档类型')).to_have_value('deep')
             assert not errors,errors
             browser.close()
         print(json.dumps({'today_tasks':3,'daily_and_backfill_pdfs':True,'archive_opens_list':True,'details_collapsed':True,'management_preserved':True,'horizontal_overflow':False,'model_calls':0}))

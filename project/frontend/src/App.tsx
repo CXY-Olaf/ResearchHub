@@ -16,7 +16,7 @@ import ConfirmAction from './ConfirmAction'
 import { readPageSize, savePageSize } from './library-preferences'
 import DesktopControls from './DesktopControls'
 import TaskHistoryPage from './TaskHistoryPage'
-import DocumentsPage from './ReadingDocumentsPage'
+import DocumentsPage from './DocumentsPage'
 import ReadingSelection from './ReadingSelection'
 import Library from './LibraryPage'
 import EmptyState from './EmptyState'
@@ -155,7 +155,7 @@ function PaperDetail({ id, taxonomy, run, busy, version, createJob }: Common & {
   const resourceNames: Obj = { inference_code: '推理代码', training_code: '训练代码', weights: '模型权重', dataset: '数据集', evaluation_code: '评测代码', demo: '演示', license: '许可证' }
   const resources = Array.isArray(paper.resources) ? paper.resources : Object.entries(paper.resources || {}).map(([kind, r]) => ({ kind, ...(typeof r === 'object' && r ? r : { status: r }) }))
   return <><div className="breadcrumb"><a href="#papers">论文库</a><span>/</span><span>论文与证据</span></div><header className="paper-header"><div className="paper-meta"><span>{paper.venue || paper.source}</span><Badge value={paper.venue_status || 'unknown'} /><Badge value={paper.reading_level || 'metadata_only'} /></div><h1>{paper.title}</h1>{paper.title_zh && <p>{paper.title_zh}</p>}<p className="authors">{array(paper.authors).map(a => typeof a === 'string' ? a : textValue(a.name)).join(' · ')}</p><div className="paper-links"><External href={paper.url}>论文原文</External><External href={paper.pdf_url}>PDF</External><External href={paper.repository_url || paper.github_url}>代码仓库</External><button className="button primary small" disabled={busy} onClick={() => setReadingSelection(true)}>选择精读</button></div></header>
-    {readingSelection && <ReadingSelection ids={[id]} onClose={() => setReadingSelection(false)} onSaved={result => { setReadingSelection(false); run(async () => result); window.location.hash = 'documents?tab=deep' }} />}
+    {readingSelection && <ReadingSelection ids={[id]} onClose={() => setReadingSelection(false)} onSaved={result => { setReadingSelection(false); run(async () => result); window.location.hash = 'documents?kind=deep' }} />}
     <PaperDocuments paperId={id} /><div className="detail-layout"><div className="detail-main"><section className="detail-section"><h2>为什么相关</h2><p>{paper.relevance?.reason || '尚无相关性解释。'}</p><div className="metadata-grid"><div><span>首次发表</span>{fmtDate(paper.published, true)}</div><div><span>最新修订</span>{fmtDate(paper.updated, true)}</div><div><span>首次发现</span>{fmtDate(paper.first_seen_at, true)}</div><div><span>原文版本</span>{paper.version ? `第 ${String(paper.version).replace(/^v/, '')} 版` : '来源未提供'}</div></div>{axes.map(axis => <div className="axis-row" key={axis}><strong>{axisNames[axis]}</strong><div>{array<string>(paper.tags?.[axis]).map(tag => <span key={tag} className="tag" title={taxonomy[axis].find(t => t.id === tag)?.definition}>{taxonomy[axis].find(t => t.id === tag)?.name || tag}</span>)}{!array(paper.tags?.[axis]).length && <span className="muted">尚未分类</span>}</div></div>)}</section>
       {paper.coarse_review?.report_date && <section className="detail-section"><h2>粗读记录</h2><p>{paper.ai_suggestions?.screen?.overview}</p><a href={coarseReportHref(paper.coarse_review)}>查看 {paper.coarse_review.report_date} 的来源粗读汇报 ↗</a></section>}
       <section className="detail-section"><h2>论文摘要</h2><p className="abstract">{paper.abstract || '尚未取得摘要。'}</p></section>

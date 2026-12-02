@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { api, patch, post } from './api'
 import type { Obj } from './types'
 import { fmtDate } from './utils'
+import { parseRoute } from './utils'
 import ConfirmAction from './ConfirmAction'
 import HelpHint from './HelpHint'
 import LoadingState from './LoadingState'
 import EmptyState from './EmptyState'
 
 const names: Record<string, string> = { coarse: '粗读', deep: '精读', uploaded: '导入' }
+const routeKind = () => { const query = new URLSearchParams(parseRoute().query); const kind = query.get('kind') || (query.get('tab') === 'deep' ? 'deep' : ''); return ['coarse', 'deep', 'uploaded'].includes(kind) ? kind : '' }
 
 function Editor({ item, close, saved }: { item: Obj; close: () => void; saved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -24,7 +26,7 @@ export default function DocumentLibrary() {
   const [data, setData] = useState<Obj | null>(null)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
-  const [kind, setKind] = useState('')
+  const [kind, setKind] = useState(routeKind)
   const [trash, setTrash] = useState(false)
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
@@ -32,6 +34,7 @@ export default function DocumentLibrary() {
   const [error, setError] = useState('')
   const [editor, setEditor] = useState<Obj | null>(null)
   const [deleting, setDeleting] = useState<Obj | null>(null)
+  useEffect(() => { const change = () => setKind(routeKind()); window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change) }, [])
   useEffect(() => { const timer = setTimeout(() => { setQuery(search.trim()); setPage(1) }, 250); return () => clearTimeout(timer) }, [search])
   useEffect(() => { setPage(1) }, [kind, trash])
   useEffect(() => {

@@ -83,6 +83,7 @@ def run(args):
     from backend.app.settings import DATA, atomic_json
     from backend.app.desktop_control import read_command
     from backend.app.desktop_window import close_window
+    from backend.app.documents.latex_runtime import _WindowsJob
     DATA.mkdir(parents=True, exist_ok=True)
     runtime = DATA / 'desktop-runtime.json'
     handle = lock_file(DATA / 'desktop.lock')
@@ -100,6 +101,7 @@ def run(args):
         raise RuntimeError('已有启动器正在运行但服务未就绪，请关闭原启动器后重试。')
     processes = []
     logs = []
+    service_group = _WindowsJob()
     requested_action = None
     try:
         port = free_port(args.port)
@@ -114,6 +116,7 @@ def run(args):
             processes.append(subprocess.Popen(command + ['--child', role, '--port', str(port)], env=env,
                                              stdout=log, stderr=log,
                                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)))
+            service_group.assign(processes[-1])
         deadline = time.monotonic() + 90
         while not ready(info):
             if any(p.poll() is not None for p in processes):
@@ -138,6 +141,9 @@ def run(args):
         for proc in processes:
             if proc.poll() is None:
                 proc.terminate()
+        # A killed launcher also closes this non-inherited Windows job handle,
+        # stopping API/worker trees rather than leaving invisible orphan tasks.
+        service_group.close()
         for proc in processes:
             try:
                 proc.wait(timeout=8)

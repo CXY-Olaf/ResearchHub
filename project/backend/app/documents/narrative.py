@@ -103,7 +103,7 @@ def validate_plan(value, catalog, sources, kind=None):
     return value
 
 
-def compose(paper, template, outputs, model, root, work, mode, cancelled, emit, allow_request=True):
+def compose(paper, template, outputs, model, root, work, mode, cancelled, emit, allow_request=True, reserved_calls=()):
     catalog = evidence_catalog(outputs); sources = {item['source']['id']: item['source'] for item in outputs}
     key = templates.digest({'version': VERSION, 'kind': template['kind'], 'template': template['content_hash'], 'outputs': outputs, 'model': model})
     cached = root / 'cache' / 'document-narratives' / (key + '.json')
@@ -121,6 +121,16 @@ def compose(paper, template, outputs, model, root, work, mode, cancelled, emit, 
                 plan = validate_plan(previous['result'], catalog, sources, template['kind'])
                 atomic_json(cached, plan); return plan, catalog
             except (ValueError, KeyError, jsonschema.ValidationError) as exc: feedback = str(exc)[:500]
+    transport_path = work / 'narrative.transport.json'
+    if transport_path.exists():
+        try:
+            saved = json.loads(transport_path.read_text(encoding='utf-8'))
+            if saved.get('context') == key:
+                plan = validate_plan(analysis._compatible_json(saved['response']), catalog, sources, template['kind'])
+                atomic_json(response_path, {'key': key, 'result': plan, 'usage': saved['response'].get('usage')})
+                atomic_json(cached, plan)
+                return plan, catalog
+        except (ValueError, KeyError, TypeError, jsonschema.ValidationError) as exc: feedback = str(exc)[:500]
     readings = [{'source_id': item['source']['id'], 'locator': item['source']['locator'],
                  'analysis': item['result']['paragraphs'], 'notes': item['result']['notes']} for item in outputs]
     prompt = template['prompt'] + '\n\n' + COMPOSE_PROMPT + '\nJSON Schema:\n' + dumps(SCHEMA)
@@ -132,11 +142,13 @@ def compose(paper, template, outputs, model, root, work, mode, cancelled, emit, 
                                       'document_kind': template['kind'], 'readings': readings, 'evidence_catalog': catalog})
     if feedback: prompt += '\n上次校验未通过，请修正该问题：' + feedback
     schema_path = work / 'narrative.schema.json'; atomic_json(schema_path, SCHEMA)
+    if key[:32] in reserved_calls:
+        raise templates.DocumentError('上次整篇成稿请求已发出，但未确认结果；为避免自动重复消费，已暂停。全文阅读缓存保留，请明确重试。', 503)
     if not allow_request:
         raise templates.DocumentError('模型调用预算已用完；全文阅读资料已保留，尚未生成整篇成稿。', 503)
     emit('模型调用开始', {'stage': 'paper_composition', 'document_kind': template['kind'], 'call_id': key[:32]})
     try:
-        result, usage = analysis._call_cli(prompt, work, cancelled, schema=schema_path) if mode == 'codex_cli' else analysis._call_api(prompt, cancelled, max_output_tokens=16000, response_path=work / 'narrative.transport.json')
+        result, usage = analysis._call_cli(prompt, work, cancelled, schema=schema_path) if mode == 'codex_cli' else analysis._call_api(prompt, cancelled, max_output_tokens=16000, response_path=transport_path, response_context=key)
     except ValueError as exc:
         # Transport parsing reports safe, actionable errors without API secrets.
         raise templates.DocumentError(str(exc), 503) from None

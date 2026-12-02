@@ -21,6 +21,9 @@ def enqueue(store, day, papers, kinds=KINDS, *, restart_cancelled=False):
             payload = {'paper': frozen, 'template_id': template['id'], 'template_version': template['version']}
             records.append((qid, day, paper['id'], kind, dumps(payload), now()))
     with store.connect(True) as db:
+        from ..desktop_control import pending
+        if pending(store.root):
+            raise templates.DocumentError('程序正在退出或重启，请稍后再生成文档。', 409)
         for record in records:
             if db.execute('SELECT 1 FROM paper_trash WHERE paper_id=? UNION SELECT 1 FROM paper_purges WHERE paper_id=?', (record[2], record[2])).fetchone():
                 raise templates.DocumentError('请先恢复回收站论文，再生成文档。', 409)

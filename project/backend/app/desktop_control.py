@@ -63,7 +63,7 @@ def control(request: Request, payload: ControlRequest):
         if is_busy(request.app.state.store.root):
             raise HTTPException(409, '正在准备粗读 PDF，请下载完成后再退出或重启。')
         if db.execute("SELECT 1 FROM jobs WHERE status IN ('queued','running') LIMIT 1").fetchone():
-            raise HTTPException(409, '有任务正在运行，请先完成或在“任务与来源”取消后再操作。')
+            raise HTTPException(409, '有任务正在运行，请先完成或在“任务进度”取消后再操作。')
         previous = pending(request.app.state.store.root)
         if previous and previous != payload.action:
             raise HTTPException(409, '程序正在处理另一项重启或退出操作。')

@@ -52,6 +52,9 @@ def select(request: Request, payload: Selection):
     result = []
     document_requests = []
     with store.connect(True) as db:
+        from .desktop_control import pending
+        if pending(store.root):
+            raise HTTPException(409, '程序正在退出或重启，请稍后再选择精读。')
         for pid in dict.fromkeys(payload.paper_ids):
             paper = store.paper(pid, db=db)
             if not paper:
@@ -77,9 +80,13 @@ def select(request: Request, payload: Selection):
             result.append(qid)
     if document_requests:
         from .documents.queue import enqueue
+        from .documents.templates import DocumentError
         for paper, requested_kinds in document_requests:
             if requested_kinds:
-                enqueue(store, today(), [paper], requested_kinds, restart_cancelled=True)
+                try:
+                    enqueue(store, today(), [paper], requested_kinds, restart_cancelled=True)
+                except DocumentError as exc:
+                    raise HTTPException(exc.status_code, str(exc)) from None
     return {'queued': len(result), 'ids': result}
 
 

@@ -30,7 +30,11 @@ def retry_removed(request, jid):
         require_reading(store, paper)
         if not output_kind:
             raise HTTPException(409, '旧记录未保留文档类型，请在论文中重新选择文档。')
-        outcome = enqueue(store, today(), [paper], [output_kind], restart_cancelled=True)
+        from .documents.templates import DocumentError
+        try:
+            outcome = enqueue(store, today(), [paper], [output_kind], restart_cancelled=True)
+        except DocumentError as exc:
+            raise HTTPException(exc.status_code, str(exc)) from None
         new_id = dispatch(store)
     else:
         from .reading_queue import Selection, select, dispatch

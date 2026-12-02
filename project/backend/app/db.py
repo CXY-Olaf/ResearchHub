@@ -205,6 +205,13 @@ class Store:
 
     def claim(self, owner: str):
         with self.connect(True) as db:
+            from .desktop_control import pending
+            if pending(self.root):
+                return None
+            # Cancellation remains authoritative even if its worker died before
+            # acknowledging it. Never lease cancelled work to a new worker.
+            stamp = now()
+            db.execute("UPDATE jobs SET status='cancelled',stage='已取消',finished_at=?,updated_at=?,owner=NULL,lease_until=NULL WHERE cancel_requested=1 AND (status='queued' OR (status='running' AND lease_until<?))", (stamp, stamp, time.time()))
             # A dead worker's persisted checkpoint remains available for resumption.
             db.execute("UPDATE jobs SET status='queued',owner=NULL,error='worker lease expired; resumed from checkpoint' WHERE status='running' AND lease_until<?", (time.time(),))
             row = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()

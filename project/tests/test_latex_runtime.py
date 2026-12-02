@@ -174,6 +174,6 @@ def test_output_sections_follow_generated_content_titles_and_keep_source_heading
     value = render.render_tex({'title': 'Fixture'}, {'kind': kind, 'layout': DEFAULT_LAYOUT},
                               [{'source': source, 'result': result}], {'completed_chunks': 1, 'total_chunks': 1})
     assert '1. 用户要求的机制与研究启发' in value
-    assert 'PDF page 3 / Original methods section' in value
+    assert '原文第 3 页' in value
     if kind == 'slides':
         assert r'\item 用户要求的机制与研究启发' in value

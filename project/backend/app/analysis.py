@@ -409,7 +409,7 @@ def _compatible_json(value):
     return result
 
 
-def _call_api(prompt, cancelled, *, max_output_tokens=None, response_path=None):
+def _call_api(prompt, cancelled, *, max_output_tokens=None, response_path=None, response_context=None):
     _check(cancelled)
     timeout = _limit('LLM_TIMEOUT_SECONDS', 180, 10, 900)
     base = _getenv('LLM_BASE_URL', '').rstrip('/')
@@ -443,9 +443,10 @@ def _call_api(prompt, cancelled, *, max_output_tokens=None, response_path=None):
         raise ValueError(f'模型接口返回 HTTP {exc.response.status_code}；请检查地址、模型和认证。') from None
     except httpx.RequestError:
         raise ValueError('模型接口无法连接或请求超时；请检查网络与 Base URL。') from None
-    _check(cancelled)
     if response_path is not None:
-        _write(response_path, value)
+        _write(response_path, {'context': response_context, 'response': value} if response_context is not None else value)
+    # The caller caches completed work before applying its cancellation guard.
+    # Discarding a provider response here can charge again on an explicit retry.
     return _compatible_json(value), value.get('usage')
 
 
@@ -587,6 +588,14 @@ def _read_paper(paper: dict, data_dir: Path, cancelled=lambda: False, emit=lambd
             # a later job has a smaller remaining budget or requests more coverage.
             chunk_key = _hash([base_cache_key, chunk['id']])
             cached_chunk = directory / 'analyses' / 'segments' / (chunk_key + '.json')
+            response_cache = cached_chunk.with_suffix('.response.json')
+            if not cached_chunk.exists() and response_cache.exists():
+                try:
+                    saved = json.loads(response_cache.read_text(encoding='utf-8'))
+                    _validate_output(saved['analysis'], [chunk])
+                    _write(cached_chunk, saved)
+                except (ValueError, KeyError, TypeError, jsonschema.ValidationError):
+                    pass
             if cached_chunk.exists():
                 output = json.loads(cached_chunk.read_text(encoding='utf-8'))
                 _validate_output(output['analysis'], [chunk])
@@ -613,10 +622,10 @@ def _read_paper(paper: dict, data_dir: Path, cancelled=lambda: False, emit=lambd
                 _check(cancelled)
                 result['model_calls_actual'] += 1
                 value, usage = _call_cli(prompt, analysis_dir, cancelled) if state['mode'] == 'codex_cli' else _call_api(prompt, cancelled)
-                _check(cancelled)
                 _write(cached_chunk.with_suffix('.response.json'), {'analysis': value, 'usage': usage, 'created_at': _now()})
                 output = {'analysis': _validate_output(value, [chunk]), 'usage': usage, 'created_at': _now()}
                 _write(cached_chunk, output)
+                _check(cancelled)
             outputs.append(output)
         all_read = len(selected) == len(chunks)
         # Text extraction alone cannot verify visual figures/tables or formula fidelity.

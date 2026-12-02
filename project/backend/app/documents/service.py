@@ -158,10 +158,10 @@ def run_document_job(store, job, owner):
                 new_calls += 1
                 check()
                 result, usage = analysis._call_cli(prompt, work, cancelled, schema=schema_path) if status['mode'] == 'codex_cli' else analysis._call_api(prompt, cancelled)
-                check()
                 atomic_json(cached.with_suffix('.response.json'), {'result': result, 'usage': usage})
                 validate_result(result, source, kind)
             save_content(store.root, work, key, result)
+            check()
             outputs.append({'source': source, 'result': result})
             current['completed_chunks'] = len(outputs)
             checkpoint('文档：分块结果已缓存')
@@ -179,7 +179,10 @@ def run_document_job(store, job, owner):
         narrative = catalog = None
         if compose_full_paper and coverage['all_extracted_text_processed']:
             checkpoint('文档：整理论证与汇报结构')
-            narrative, catalog = compose(paper, template, outputs, model_id, store.root, work, status['mode'], cancelled, emit, allow_request=new_calls < budget)
+            reserved = []
+            if 'worker lease expired' in (job.get('error') or ''):
+                reserved = [event['data'].get('call_id') for event in job['events'] if event['message'] == '模型调用开始' and event['data'].get('stage') == 'paper_composition']
+            narrative, catalog = compose(paper, template, outputs, model_id, store.root, work, status['mode'], cancelled, emit, allow_request=new_calls < budget, reserved_calls=reserved)
             current['composition'] = {'version': NARRATIVE_VERSION, 'plan': narrative, 'evidence_catalog': catalog}
             atomic_json(work / 'narrative.json', current['composition'])
             checkpoint('文档：整篇成稿已验证')

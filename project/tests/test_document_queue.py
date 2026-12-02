@@ -1,4 +1,5 @@
 import json
+import copy
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +10,7 @@ from backend.app.db import Store
 from backend.app.documents import queue, service, templates
 from backend.app.settings import dumps, today
 from tests.test_documents import source, result, seed_reading
+from tests.test_document_narrative import material
 from tests.test_task_history import job
 
 
@@ -29,8 +31,16 @@ def paper(store):
 def mock_worker(monkeypatch):
     monkeypatch.setattr(service, 'engine_status', lambda: {'available': True, 'message': 'synthetic compiler'})
     monkeypatch.setattr(model_config, 'snapshot', lambda *_: model_config.Snapshot(mode='openai_compatible', base_url='http://127.0.0.1/v1', model='fixture', api_key='synthetic-key'))
-    monkeypatch.setattr(analysis, '_extract', lambda *_: {'units': [source()], 'gaps': [], 'source_url': 'https://example.org/synthetic'})
-    monkeypatch.setattr(analysis, '_call_api', lambda prompt, *_: (result(json.loads(prompt.split('\n输入资料:\n')[1])['source']), {}))
+    monkeypatch.setattr(analysis, '_extract', lambda *_: {'units': [material()[0]], 'gaps': [], 'source_url': 'https://example.org/synthetic'})
+    def model(prompt, *_, **_kw):
+        if '输入材料:\n' not in prompt:
+            return result(json.loads(prompt.split('\n输入资料:\n')[1])['source']), {}
+        plan = copy.deepcopy(material()[3])
+        if '"document_kind": "slides"' in prompt:
+            plan['sections'][2:2] = [copy.deepcopy(plan['sections'][1]) for _ in range(5)]
+            for section in plan['sections']: section['speaker_notes'] = 'Explain the evidence and its limitations, then introduce the next slide.'
+        return plan, {}
+    monkeypatch.setattr(analysis, '_call_api', model)
     monkeypatch.setattr(service, 'compile_pdf', lambda folder, *_args, **_kw: (folder / 'document.pdf').write_bytes(b'%PDF-1.4\nsynthetic pipeline fixture'))
 
 
@@ -149,4 +159,7 @@ def test_manual_generation_after_permanent_log_cleanup_creates_new_attempt(hub):
     assert second and second != first
     assert store.job(second)['status'] == 'queued'
     assert store.job(second)['idempotency_key'] != store.job(first)['idempotency_key']
-    assert client.post('/api/jobs/' + first + '/retry').status_code == 410
+    # The old queue pointer has moved to the explicit new attempt. Do not
+    # revive a purged record or accidentally create a duplicate execution.
+    assert client.post('/api/jobs/' + first + '/retry').status_code == 409
+    assert store.job(second)['status'] == 'queued'

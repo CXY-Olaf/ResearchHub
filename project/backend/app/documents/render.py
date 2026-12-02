@@ -14,7 +14,7 @@ LATEX_ROOT = ROOT / 'backend' / 'latex'
 COLORS = {'blue': '004098', 'green': '176855', 'slate': '354456'}
 
 
-def escape(value):
+def escape(value, *, wrap=True):
     mapping = {'\\': r'\textbackslash{}', '{': r'\{', '}': r'\}', '$': r'\$', '&': r'\&', '#': r'\#',
                '%': r'\%', '_': r'\_', '~': r'\textasciitilde{}', '^': r'\textasciicircum{}',
                '\ufffd': '〔原文缺字〕'}
@@ -29,7 +29,7 @@ def escape(value):
         return mapping.get(c, c)
     text = str(value).replace('\u00a0', ' ')
     breaks = {i for match in re.finditer(r'[A-Za-z0-9_./:+=-]{35,}', text)
-              for i in range(match.start() + 12, match.end(), 12)}
+              for i in range(match.start() + 12, match.end(), 12)} if wrap else set()
     return ''.join((r'\allowbreak{}' if i in breaks else '') + glyph(c)
                    for i, c in enumerate(text) if c in '\n\t' or ord(c) >= 32).replace('\r', '')
 

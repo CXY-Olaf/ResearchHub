@@ -39,3 +39,21 @@ Translation remains sequential. It does not use synthesis to shorten the paper,
 and the renderer avoids a separate section or quote appendix for every physical
 chunk. Builtin output prompts live in `backend/latex/prompts/`; upgrades advance
 bindings that follow the current builtin version while retaining custom bindings.
+
+## Cancellation and process loss
+
+A cancellation stops publication of new results, while completed provider
+responses are saved and validated before the cancellation guard. Immutable
+reading caches may survive cancellation or ownership changes; task state and
+document publication still require the live worker's lease. Explicit retries
+reuse those cached responses.
+
+After a worker crash, an uncertain source or composition request is not repeated
+automatically. A saved response with matching source/model/template context can
+be recovered; otherwise the task waits for an explicit retry. Expired jobs with
+an existing cancellation request become cancelled instead of being leased again.
+
+Quit/restart acceptance and subsequent job/queue mutations use the same SQLite
+writer lock. Once exit is pending, retries, new queue entries and worker claims
+are refused. On Windows, the launcher owns a kill-on-close job for its API and
+worker process trees, including when the launcher is forcibly ended.

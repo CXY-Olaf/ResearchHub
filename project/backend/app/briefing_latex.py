@@ -28,7 +28,7 @@ def safe_http(value):
 def link(url):
     # Insert break opportunities in visible text only; the actual URL is exact.
     text = ''.join(escape(char) + (r'\allowbreak{}' if char in '/._?&=-' or i % 18 == 17 else '') for i, char in enumerate(url))
-    return r'\href{' + escape(url) + r'}{\texttt{' + text + '}}'
+    return r'\href{' + escape(url, wrap=False) + r'}{\texttt{' + text + '}}'
 
 
 def strings(value):

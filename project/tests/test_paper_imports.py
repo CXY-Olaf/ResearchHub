@@ -63,7 +63,9 @@ def coarse(monkeypatch):
 
 def test_upload_review_provenance_original_and_manual_reading(archive_app, coarse, monkeypatch):
     h = archive_app; raw = pdf(); result = upload(h, raw)
-    assert h.client.get('/api/papers').json()['total'] == 0
+    initial = h.client.get('/api/papers?source=uploaded').json()['items']
+    assert len(initial) == 1 and initial[0]['id'] == result['paper_id']
+    assert initial[0]['library_state'] == 'uploaded' and not initial[0].get('coarse_review')
     job = run(h)
     assert job['status'] == 'completed', job.get('error')
     assert coarse == ['screen', 'classify']
@@ -106,7 +108,7 @@ def test_reupload_deduplicates_and_uploads_queue_behind_running_daily(archive_ap
     assert h.client.get('/api/papers?source=uploaded').json()['total'] == 2
 
 
-def test_failed_classification_keeps_candidate_and_retry_reuses_screen(archive_app, coarse, monkeypatch):
+def test_failed_classification_keeps_upload_and_retry_reuses_screen(archive_app, coarse, monkeypatch):
     h = archive_app
     original = prompt_analysis.run_stage
     def fail(feature, *args):
@@ -115,7 +117,7 @@ def test_failed_classification_keeps_candidate_and_retry_reuses_screen(archive_a
     result = upload(h)
     job = run(h)
     assert job['status'] == 'failed' and 'Synthetic API failure' in job['error']
-    assert h.client.get('/api/papers').json()['total'] == 0
+    assert h.client.get('/api/papers?source=uploaded').json()['total'] == 1
     assert h.client.get('/api/document-library').json()['total'] == 0
     monkeypatch.setattr(prompt_analysis, 'run_stage', original)
     assert h.client.post('/api/jobs/' + result['job_id'] + '/retry').status_code == 200
@@ -130,9 +132,8 @@ def test_invalid_scanned_and_oversize_uploads_are_actionable(archive_app, monkey
     monkeypatch.setattr(paper_imports, 'LIMIT', 10)
     assert h.client.post('/api/papers/upload?filename=x.pdf', content=b'%PDF-' + b'0' * 20).status_code == 413
     monkeypatch.setattr(paper_imports, 'LIMIT', 50 * 1024 * 1024)
-    upload(h, pdf(blank=True))
-    job = run(h)
-    assert job['status'] == 'failed' and 'OCR' in job['error']
+    scanned = h.client.post('/api/papers/upload?filename=scanned.pdf', content=pdf(blank=True))
+    assert scanned.status_code == 422 and 'OCR' in scanned.text
     assert h.client.get('/api/papers').json()['total'] == 0
     assert not list((h.store.root / 'uploaded-papers').glob('*.tmp'))
 
@@ -197,7 +198,23 @@ def test_cancellation_during_source_lookup_is_cancelled_not_failed(archive_app, 
     monkeypatch.setattr(paper_imports, 'enrich', cancel)
     upload(archive_app)
     assert run(archive_app)['status'] == 'cancelled'
-    assert archive_app.client.get('/api/papers').json()['total'] == 0
+    assert archive_app.client.get('/api/papers?source=uploaded').json()['total'] == 1
+
+
+def test_purged_pdf_can_be_explicitly_reuploaded_and_produces_nonempty_report(archive_app, coarse):
+    h = archive_app
+    first = upload(h); assert run(h)['status'] == 'completed'
+    pid = h.client.get('/api/papers?source=uploaded').json()['items'][0]['id']
+    for action in ('trash', 'purge'):
+        assert h.client.post('/api/papers/batch', json={'ids': [pid], 'action': action, 'confirmed': True}).status_code == 200
+    second = upload(h)
+    assert second['job_id'] != first['job_id']
+    assert h.client.get('/api/papers?source=uploaded').json()['total'] == 1
+    assert run(h)['status'] == 'completed'
+    report = h.client.get('/api/history-reports/' + second['job_id']).json()
+    assert report['reviewed_count'] == 1 and report['reviewed_items'][0]['id'] == pid
+    with h.store.connect() as db:
+        assert not db.execute('SELECT 1 FROM paper_purges WHERE paper_id=?', (pid,)).fetchone()
 
 
 def test_upload_metadata_completion_preserves_source_version_and_reading_selection(archive_app, coarse):

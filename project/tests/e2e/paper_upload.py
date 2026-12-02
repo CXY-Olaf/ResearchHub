@@ -55,8 +55,11 @@ def run():
             expect(dialog.get_by_role('tooltip')).to_be_visible()
             dialog.get_by_label('选择论文 PDF').set_input_files({'name': 'my-paper.pdf', 'mimeType': 'application/pdf', 'buffer': pdf()})
             dialog.get_by_role('button', name='上传并粗读').click()
-            expect(dialog.get_by_role('link', name='查看粗读进度')).to_be_visible()
+            expect(dialog.get_by_role('link', name='查看论文', exact=True)).to_be_visible()
             dialog.get_by_role('button', name='完成', exact=True).click()
+            expect(page.locator('.library-paper-card')).to_have_count(1)
+            with store.connect() as db:
+                assert db.execute("SELECT count(*) FROM papers WHERE json_extract(payload,'$.library_state')='uploaded'").fetchone()[0] == 1
             job = store.claim('browser-test'); assert job['kind'] == 'import'
             pipeline.run(store, job, 'browser-test')
             assert store.job(job['id'])['status'] == 'completed'
@@ -79,7 +82,7 @@ def run():
             page.get_by_role('button', name='上传 PDF', exact=True).click()
             page.get_by_label('选择论文 PDF').set_input_files({'name': 'duplicate.pdf', 'mimeType': 'application/pdf', 'buffer': pdf()})
             page.get_by_role('button', name='上传并粗读', exact=True).click()
-            expect(page.get_by_role('link', name='查看已有任务')).to_be_visible()
+            expect(page.get_by_role('link', name='查看论文', exact=True)).to_be_visible()
             page.screenshot(path=str(folder/'upload-mobile.png'), full_page=True)
             assert not errors, errors
             browser.close()

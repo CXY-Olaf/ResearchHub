@@ -243,11 +243,13 @@ class Store:
             db.execute('UPDATE jobs SET status=?,error=?,counts=?,finished_at=?,updated_at=?,lease_until=NULL WHERE id=?', (status, error, dumps(counts or {}), now(), now(), jid))
         self.emit(jid, status, {'error': error, 'counts': counts or {}})
 
-    def upsert_paper(self, paper: dict, job_id=None, *, candidate=False):
+    def upsert_paper(self, paper: dict, job_id=None, *, candidate=False, manual_upload=False):
         # Collection may persist an unreviewed candidate for crash recovery,
         # without making it part of the formal library. Only admit_papers can
         # promote that state; later metadata/model refreshes cannot bypass it.
         as_candidate = candidate is True
+        if manual_upload and not (paper.get('source') == 'uploaded' and re.fullmatch(r'[a-f0-9]{64}', str(paper.get('uploaded_pdf_sha256') or ''))):
+            raise ValueError('手动收录必须来自已上传的 PDF。')
         paper = self.preserve_sources(paper)
         keys = identities(paper)
         with self.connect(True) as db:
@@ -270,6 +272,12 @@ class Store:
                 db.execute('INSERT INTO merge_candidates(paper_id,candidate,reason,created_at) VALUES(?,?,?,?)', (primary, dumps(paper), 'conflicting exact identifiers', now()))
                 return self.paper(primary, db=db), 'merge_pending'
             pid = next(iter(matches)) if matches else 'paper_' + hashlib.sha256(keys[0].encode()).hexdigest()[:24]
+            if manual_upload:
+                if db.execute('SELECT 1 FROM paper_trash WHERE paper_id=?', (pid,)).fetchone():
+                    raise ValueError('这篇论文已在回收站，请先恢复。')
+                # An explicit reupload is a new user request; automatic searches
+                # must continue to respect permanent-deletion tombstones.
+                db.execute('DELETE FROM paper_purges WHERE paper_id=?', (pid,))
             old = db.execute('SELECT * FROM papers WHERE id=?', (pid,)).fetchone()
             timestamp = now()
             previous = decode(old['payload']) if old else {}
@@ -296,6 +304,8 @@ class Store:
                 paper = {**paper, **{k: previous[k] for k in ('venue_status', 'venue', 'track', 'venue_evidence') if k in previous}}
             paper = {**previous, **{k: v for k, v in paper.items() if v is not None and v != ''}}
             paper['library_state'] = previous.get('library_state', 'reviewed') if old else ('candidate' if as_candidate else 'reviewed')
+            if manual_upload and paper['library_state'] != 'reviewed':
+                paper['library_state'] = 'uploaded'
             if previous.get('coarse_review'):
                 paper['coarse_review'] = previous['coarse_review']
             else:

@@ -1,4 +1,4 @@
-"""User PDFs enter the library only after a saved, controlled coarse review."""
+"""Save a user's PDF first, then enrich its metadata and produce a coarse review."""
 from __future__ import annotations
 
 import hashlib
@@ -65,13 +65,17 @@ async def upload(request: Request, filename: str = Query(..., min_length=1, max_
                 if paper and paper.get('in_trash'):
                     raise HTTPException(409, '这篇论文已在回收站，请先恢复。')
                 hidden = old['deleted_at'] or old['purged_at']
-                if not hidden and (old['status'] in ('queued', 'running') or (old['status'] == 'completed' and paper and paper.get('metadata_lookup', {}).get('version') == 1)):
+                if not hidden and (old['status'] in ('queued', 'running') or (old['status'] == 'completed' and paper and paper.get('library_state') == 'reviewed' and paper.get('coarse_review', {}).get('job_id') == old['id'] and paper.get('metadata_lookup', {}).get('version') == 1)):
                     return {'job_id': old['id'], 'paper_id': old['paper_id'], 'reused': True}
                 # A deleted/failed attempt is history, not a permanent ban on
                 # this file. Keep it untouched and deduplicate the next attempt
                 # by its predecessor, including concurrent resubmissions.
                 key += '-' + old['id']
         target = pdf_path(store.root, sha)
+        try:
+            local = metadata(temporary, filename)
+        except Exception as exc:
+            raise HTTPException(422, str(exc)[:250] if isinstance(exc, ValueError) else '无法读取这份 PDF，请检查文件是否完整。') from None
         temporary.replace(target)
         try:
             job, reused, _ = store.create_job({'kind': 'import', 'report_date': today(),
@@ -79,7 +83,10 @@ async def upload(request: Request, filename: str = Query(..., min_length=1, max_
                 'upload_filename': re.split(r'[/\\]', filename)[-1]})
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
-        return {'job_id': job['id'], 'paper_id': job.get('paper_id'), 'reused': reused}
+        paper = register_upload(store, sha, re.split(r'[/\\]', filename)[-1], local)
+        with store.connect(True) as db:
+            db.execute('UPDATE jobs SET paper_id=? WHERE id=?', (paper['id'], job['id']))
+        return {'job_id': job['id'], 'paper_id': paper['id'], 'reused': reused}
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -111,6 +118,16 @@ def refresh_metadata(request: Request, pid: str):
         'idempotency_key': 'upload-' + sha + '-' + uuid.uuid4().hex,
         'upload_sha256': sha, 'upload_filename': paper.get('upload_filename') or 'paper.pdf'})
     return {'job_id': job['id'], 'reused': reused}
+
+
+def register_upload(store, sha, filename, local=None):
+    paper, _ = store.upsert_paper({**(local if local is not None else metadata(pdf_path(store.root, sha), filename)),
+        'uploaded_pdf_sha256': sha, 'upload_filename': filename,
+        'source': 'uploaded', 'url': '/api/papers/uploaded/' + sha,
+        'venue_status': 'unknown'}, candidate=True, manual_upload=True)
+    if not str(paper.get('url', '')).startswith('https://'):
+        paper, _ = store.upsert_paper({**paper, 'url': '/api/papers/' + paper['id'] + '/pdf'})
+    return paper
 
 
 def metadata(path, filename):
@@ -202,10 +219,9 @@ def run_import(store, job, owner):
             path = pdf_path(store.root, sha)
             if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
                 raise ValueError('上传 PDF 校验失败，请重新上传。')
-            paper, _ = store.upsert_paper({**metadata(path, job['request']['upload_filename']),
-                'uploaded_pdf_sha256': sha, 'upload_filename': job['request']['upload_filename'],
-                'source': 'uploaded', 'url': '/api/papers/uploaded/' + sha,
-                'venue_status': 'unknown', 'tags': {'domain': [], 'task': [], 'method': []}}, candidate=True)
+            existing = store.paper(job.get('paper_id')) if job.get('paper_id') else None
+            local = existing if existing and existing.get('uploaded_pdf_sha256') == sha else None
+            paper = register_upload(store, sha, job['request']['upload_filename'], local)
             if paper.get('in_trash'):
                 raise ValueError('这篇论文已在回收站，请先恢复。')
             if not str(paper.get('url', '')).startswith('https://'):
@@ -250,6 +266,8 @@ def run_import(store, job, owner):
         state.update(workflow='coarse', papers=[paper], coarse_review_target_ids=[paper['id']])
         stage('保存上传粗读')
         report = archive(store, {**job, 'checkpoint': state}, [paper], [], [])
+        if not report.get('reviewed_count'):
+            raise ValueError('上传粗读未保存任何论文，请重试；不能将空结果标记为完成。')
         stage('归档完成')
         store.finish(jid, report['status'], counts={'papers': 1, 'reviewed_count': report['reviewed_count']}, owner=owner)
     except (analysis.ReadingCancelled, InterruptedError):

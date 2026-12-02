@@ -36,6 +36,20 @@ def seed_reading(store, paper):
                        'reading_level': 'fulltext_partial', 'markdown': 'Synthetic completed reading fixture'})
 
 
+def test_real_document_response_format_variations_preserve_content():
+    s = source()
+    s['text'] *= 4
+    value = result(s)
+    value['paragraphs'][0]['text'] *= 2
+    value['paragraphs'][0]['citations'] = []
+    value['paragraphs'].insert(0, {'source_id': s['id'], 'text': '温度为 0.2。'})
+    value['citations'][0]['quote'] = s['text'][:300]
+    original = [p['text'] for p in value['paragraphs']]
+    actual = service.validate_result(value, s, 'translation')
+    assert all(text in actual['paragraphs'][0]['text'] for text in original)
+    assert actual['citations'][0]['quote'] == s['text'][:240]
+
+
 def test_template_routes_versions_and_confirmed_binding(documents):
     store, client = documents
     response = client.get('/api/document-templates')
@@ -101,12 +115,51 @@ def test_real_routes_create_worker_task_and_downloads(documents, monkeypatch, ki
     assert manifest['kind'] == kind
     # A rerun reuses validated chunks and the immutable artifact without spending again.
     with store.connect(True) as db:
-        db.execute('UPDATE settings SET payload=? WHERE key=?', (json.dumps({'max_model_calls': 2}), 'preferences'))
+        db.execute('UPDATE settings SET payload=? WHERE key=?', (json.dumps({'max_model_calls': budget}), 'preferences'))
     client.post(f'/api/jobs/{job["id"]}/retry')
     retry = store.claim('document-fixture-worker')
     service.run_document_job(store, retry, 'document-fixture-worker')
     assert len(calls) == 2
     assert len(client.get('/api/documents').json()['items']) == (2 if budget == 1 else 1)
+
+
+def test_grouped_document_chunks_preserve_every_source_character():
+    units = [{**source(i), 'text': ('Source page %s. ' % i) * 700} for i in range(1, 7)]
+    expected = ''.join(''.join(u['text'].split()) for u in units)
+    for kind in ('explanation', 'slides', 'translation'):
+        chunks = service.document_chunks(units, kind)
+        assert ''.join(''.join(c['text'].split()) for c in chunks) == expected
+    assert len(service.document_chunks(units, 'slides')) < len(service.document_chunks(units, 'translation'))
+
+
+def test_explicit_full_document_queue_is_not_limited_by_daily_call_budget(documents, monkeypatch):
+    from backend.app.documents.queue import dispatch
+    store, client = documents
+    paper, _ = store.upsert_paper({'title': 'Synthetic full translation', 'authors': ['Fixture'], 'url': 'https://example.org/full-translation'})
+    seed_reading(store, paper)
+    with store.connect(True) as db:
+        db.execute('INSERT INTO settings VALUES(?,?)', ('preferences', json.dumps({'max_model_calls': 1})))
+    monkeypatch.setattr(service, 'engine_status', lambda: {'available': True, 'message': 'Synthetic compiler'})
+    monkeypatch.setattr(model_config, 'snapshot', lambda *_: model_config.Snapshot(mode='openai_compatible', base_url='https://synthetic.invalid/v1', model='synthetic-model', api_key='synthetic-test-only'))
+    monkeypatch.setattr(analysis, '_extract', lambda *_: {'units': [source(1), source(2), source(3)], 'gaps': []})
+    calls = []
+    def model(prompt, *_):
+        item = json.loads(prompt.split('\n输入资料:\n')[1])['source']; calls.append(item['id'])
+        return result(item), {}
+    monkeypatch.setattr(analysis, '_call_api', model)
+    def compile_fixture(folder, *_args, **_kwargs):
+        (folder / 'document.pdf').write_bytes(b'%PDF-1.4\nSynthetic completed translation')
+    monkeypatch.setattr(service, 'compile_pdf', compile_fixture)
+    response = client.post(f'/api/papers/{paper["id"]}/documents/queue', json={'kind': 'translation', 'idempotency_key': 'synthetic-complete-translation'})
+    assert response.status_code == 202
+    assert dispatch(store)
+    job = store.claim('full-document-test')
+    service.run_document_job(store, job, 'full-document-test')
+    assert store.job(job['id'])['status'] == 'completed'
+    assert len(calls) == 3 and len(set(calls)) == 3
+    item = client.get('/api/documents').json()['items'][0]
+    assert item['coverage']['all_extracted_text_processed']
+    assert store.preferences()['preferences']['max_model_calls'] == 1
 
 
 def test_unknown_paper_and_cross_kind_template_are_rejected(documents):

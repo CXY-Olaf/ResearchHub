@@ -16,6 +16,7 @@ import ipaddress
 import subprocess
 import tempfile
 import time
+import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import urlparse, urljoin
 
@@ -317,6 +318,47 @@ def _normalize(value):
     return re.sub(r'\s+', ' ', value).strip()
 
 
+def source_quote(quote, text):
+    """Map PDF layout differences back to an actual contiguous source span.
+
+    Ignore whitespace/Unicode font ligatures and optional word-end line wraps,
+    never substitute letters, numbers or ordinary punctuation. Store the source
+    text itself so a normalized model quote cannot become invented evidence.
+    """
+    def canonical(value, unwrap):
+        skipped = set()
+        if unwrap:
+            for match in re.finditer(r'[A-Za-z]{2,}(-)[ \t]*\n[ \t]*(?=[A-Za-z]{2,})', value):
+                skipped.add(match.start(1))
+        chars, indices = [], []
+        for i, char in enumerate(value):
+            if i in skipped: continue
+            for normalized in unicodedata.normalize('NFKC', char):
+                if not normalized.isspace(): chars.append(normalized); indices.append(i)
+        return ''.join(chars), indices
+    for unwrap in (False, True):
+        needle, _ = canonical(quote, unwrap)
+        haystack, indices = canonical(text, unwrap)
+        start = haystack.find(needle) if needle else -1
+        if start >= 0:
+            return text[indices[start]:indices[start + len(needle) - 1] + 1]
+    # A quote may stop on a printed word-wrap hyphen while unwrapping earlier
+    # words. Re-anchor a dangling terminal hyphen to the exact source prefix;
+    # require the same unfinished word to continue in the source.
+    if quote.rstrip().endswith('-'):
+        needle, _ = canonical(quote.rstrip()[:-1], True)
+        haystack, indices = canonical(text, True)
+        start = haystack.find(needle) if needle else -1
+        while start >= 0:
+            end = indices[start + len(needle) - 1] + 1
+            if re.match(r'-[ \t]*\n[ \t]*[A-Za-z]{2,}', text[end:]):
+                return text[indices[start]:end + 1]
+            if re.match(r'[A-Za-z]', text[end:]):
+                return text[indices[start]:end]
+            start = haystack.find(needle, start + 1)
+    return None
+
+
 def _validate_output(value, sources):
     jsonschema.validate(value, json.loads(SCHEMA.read_text(encoding='utf-8')))
     source_map = {s['id']: s for s in sources}
@@ -325,12 +367,15 @@ def _validate_output(value, sources):
         if evidence['id'] in evidence_map:
             raise ValueError('重复 evidence id')
         source = source_map.get(evidence['source_id'])
-        if not source or _normalize(evidence['excerpt']) not in _normalize(source['text']):
+        matched = source_quote(evidence['excerpt'], source['text']) if source else None
+        if matched is None:
             raise ValueError('证据摘录与已获取正文不匹配')
+        evidence['excerpt'] = matched
         evidence_map[evidence['id']] = evidence
     for section in value['sections']:
         if not section['evidence_ids'] or any(eid not in evidence_map for eid in section['evidence_ids']):
             raise ValueError('段落必须引用存在且经正文匹配的证据')
+    jsonschema.validate(value, json.loads(SCHEMA.read_text(encoding='utf-8')))
     return value
 
 
@@ -565,6 +610,7 @@ def _read_paper(paper: dict, data_dir: Path, cancelled=lambda: False, emit=lambd
                 result['model_calls_actual'] += 1
                 value, usage = _call_cli(prompt, analysis_dir, cancelled) if state['mode'] == 'codex_cli' else _call_api(prompt, cancelled)
                 _check(cancelled)
+                _write(cached_chunk.with_suffix('.response.json'), {'analysis': value, 'usage': usage, 'created_at': _now()})
                 output = {'analysis': _validate_output(value, [chunk]), 'usage': usage, 'created_at': _now()}
                 _write(cached_chunk, output)
             outputs.append(output)

@@ -52,6 +52,7 @@ def dispatch(store):
                        'document_kind': row['kind'], 'document_template_id': data['template_id'],
                        'document_template_version': data['template_version'], 'idempotency_key': row['id'] + ':' + jid.removeprefix('job_'),
                        'document_paper_snapshot': data['paper']}
+            request['complete_document'] = True
             db.execute('INSERT INTO jobs(id,report_date,kind,paper_id,status,idempotency_key,request,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',
                        (jid, row['report_date'], 'document', row['paper_id'], 'queued', request['idempotency_key'], dumps(request), now(), now()))
             db.execute('UPDATE document_queue SET job_id=? WHERE id=?', (jid, row['id']))

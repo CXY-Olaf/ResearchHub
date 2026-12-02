@@ -43,6 +43,25 @@ def test_fabricated_quote_and_missing_citation_rejected():
         analysis._validate_output(value, [source])
 
 
+def test_pdf_spacing_ligatures_and_word_wrap_quotes_reanchor_to_exact_source():
+    text = 'WeintroduceEvent-\nAgent,an online framework with ﬁne-grained hierar-\nchical memory.'
+    quote = 'We introduce EventAgent, an online framework with fine-grained hierarchical memory.'
+    assert analysis.source_quote(quote, text) == text
+    assert analysis.source_quote('We introduce EventAgent, an offline framework with fine-grained hierarchical memory.', text) is None
+    value = output(quote=quote)
+    value = analysis._validate_output(value, [{'id': 'source-001', 'text': text}])
+    assert value['evidence'][0]['excerpt'] == text
+
+
+def test_pdf_quote_can_stop_at_wrapped_word_after_other_unwrapped_words():
+    text = 'Crucially, our agent perceives task-relevant ev-\nidence via a toolkit, over-\ncoming limitations.'
+    quote = 'our agent perceives task-relevant evidence via a toolkit, over-'
+    assert analysis.source_quote(quote, text) == 'our agent perceives task-relevant ev-\nidence via a toolkit, over-'
+    unwrapped = text.replace('over-\n', 'over')
+    assert analysis.source_quote(quote, unwrapped) == 'our agent perceives task-relevant ev-\nidence via a toolkit, over'
+    assert analysis.source_quote(quote.replace('over-', 'under-'), text) is None
+
+
 def test_unknown_evidence_source_rejected():
     with pytest.raises(ValueError):
         analysis._validate_output(output(source_id='invented-source'), [{'id': 'source-001', 'text': output()['evidence'][0]['excerpt']}])

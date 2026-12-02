@@ -256,7 +256,7 @@ def run_stage(feature, template_snapshot, papers, data_dir, remaining_calls, can
         messages = {'quote not present in supplied abstract':'引用未逐字匹配提供的摘要', 'duplicate paper id':'重复返回同一篇论文',
                     'unsupported reading or reproduction claim':'包含摘要无法支持的全文或复现结论', 'verification suggestions cannot grant status':'摘要分析不能确认录用或资源发布状态'}
         detail = messages.get(str(exc))
-        if detail is None and str(exc).startswith(('模型接口','模型返回','模型仅返回','模型应返回')):
+        if detail is None and str(exc).startswith(('模型接口','模型返回','模型仅返回','模型应返回','模型输出')):
             detail = str(exc)[:160]
         return {**result, "status": "failed", "reason": '粗读未完成：' + (detail or '模型返回格式不符合要求') + '；结果未采纳。', "items": []}
     except Exception:

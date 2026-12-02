@@ -86,6 +86,7 @@ def enrich(paper, root, cancelled=lambda: False, emit=lambda *_: None):
         abstract = soup.select_one('blockquote.abstract')
         if abstract:
             result.update(abstract=re.sub(r'^Abstract:\s*', '', abstract.get_text(' ', strip=True)), abstract_origin='arxiv_abstract')
+            linked.extend(repo_urls(str(abstract)))
         proof(url, 'arXiv citation metadata', found_title, 'arxiv_metadata')
         return True
 
@@ -198,7 +199,15 @@ def enrich(paper, root, cancelled=lambda: False, emit=lambda *_: None):
         if not re.fullmatch(r'[\w.-]+/[\w.-]+', slug): continue
         if repo is None:
             response = get('https://api.github.com/repos/' + slug, headers=headers)
-            if not response: continue
+            if not response:
+                if paper_linked:
+                    # Network failure cannot erase a URL explicitly supplied
+                    # by the paper. Preserve the link without claiming access,
+                    # authorship or executable code has been verified.
+                    verified.append({'url': url, 'full_name': slug, 'relation': 'paper_linked_unverified_authorship',
+                                     'verification': 'paper_link_provided_access_unverified'})
+                    proof(combined.get('url') or url, 'Paper-provided code URL', url, 'paper_code_link')
+                continue
             try: repo = json.loads(response[0])
             except ValueError: continue
         if repo.get('full_name', '').lower() != slug.lower() or repo.get('fork') or repo.get('private'):

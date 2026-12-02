@@ -190,6 +190,10 @@ def run(store, job, owner):
                 raise ValueError('论文不存在')
             if state.get('selected_version_id') and state['selected_version_id'] != paper.get('version_id'):
                 raise ValueError('这篇论文已有新版本，请在论文库重新选择精读。')
+            if paper.get('uploaded_pdf_sha256') and not paper.get('metadata_lookup'):
+                stage('补全论文来源')
+                from .paper_imports import enrich_uploaded_reading
+                paper = enrich_uploaded_reading(store, paper, cancelled, emit)
             stage('重点精读')
             if not state.get('reading'):
                 result = read_one(paper)

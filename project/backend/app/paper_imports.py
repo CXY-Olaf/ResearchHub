@@ -144,7 +144,7 @@ def metadata(path, filename):
         else:
             title, title_origin = Path(filename).stem, 'filename'
     authors = [str(meta['/Author']).strip()] if meta.get('/Author') else []
-    links = re.findall(r'https?://[^\s<>"{}]+', text)
+    links = re.findall(r'https?://[^\s<>"{}]+', first_page)
     for page in reader.pages[:1]:
         annotations = page.get('/Annots') or []
         if hasattr(annotations, 'get_object'): annotations = annotations.get_object()
@@ -157,6 +157,16 @@ def metadata(path, filename):
             'abstract_origin': 'pdf_abstract' if match else 'pdf_opening_excerpt',
             'pdf_page_count': len(reader.pages), 'title_origin': title_origin,
             'pdf_identifiers': {'arxiv': list(dict.fromkeys(arxiv_ids)), 'links': links[:30]}}
+
+
+def enrich_uploaded_reading(store, paper, cancelled, emit):
+    """Repair pre-upgrade upload metadata when the user explicitly reads it."""
+    if not paper.get('uploaded_pdf_sha256') or paper.get('metadata_lookup'):
+        return paper
+    local = metadata(pdf_path(store.root, paper['uploaded_pdf_sha256']), paper.get('upload_filename') or 'paper.pdf')
+    candidate = {**paper, **{k: v for k, v in local.items() if not paper.get(k)}}
+    updated, _ = store.upsert_paper({**candidate, **enrich(candidate, store.root, cancelled, emit)})
+    return updated
 
 
 def run_import(store, job, owner):

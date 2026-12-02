@@ -68,6 +68,15 @@ def test_failed_sources_do_not_invent_dates(monkeypatch, tmp_path):
     assert metadata.publication_date({'published': {'date-parts': [[2024, 6]]}}) == '2024-06'
 
 
+def test_paper_provided_code_url_survives_repository_api_failure(monkeypatch, tmp_path):
+    setup(monkeypatch, {})
+    url = 'https://github.com/example/paper-implementation'
+    result = metadata.enrich({'title': TITLE, 'pdf_identifiers': {'links': [url]}}, tmp_path)
+    assert result['code_url'] == url
+    assert result['repositories'][0]['verification'] == 'paper_link_provided_access_unverified'
+    assert 'resources' not in result
+
+
 def test_datacite_fallback_when_arxiv_api_is_unavailable(monkeypatch, tmp_path):
     setup(monkeypatch, {
         'https://api.datacite.org/dois': {'data': [{'id': '10.48550/arxiv.2401.00001', 'attributes': {

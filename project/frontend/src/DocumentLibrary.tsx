@@ -9,6 +9,7 @@ import LoadingState from './LoadingState'
 import EmptyState from './EmptyState'
 import BatchSelection, { BatchToggle } from './BatchSelection'
 import { readPageSize, savePageSize } from './library-preferences'
+import ReadingWork from './ReadingWork'
 
 const names: Record<string, string> = { coarse: '粗读', deep: '精读', uploaded: '导入' }
 const routeKind = () => { const query = new URLSearchParams(parseRoute().query); const kind = query.get('kind') || (query.get('tab') === 'deep' ? 'deep' : ''); return ['coarse', 'deep', 'uploaded'].includes(kind) ? kind : '' }
@@ -33,6 +34,7 @@ export default function DocumentLibrary() {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(readPageSize)
   const [revision, setRevision] = useState(0)
+  const [workCount, setWorkCount] = useState(0)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [selecting, setSelecting] = useState(false)
@@ -95,7 +97,8 @@ export default function DocumentLibrary() {
     {selecting && <BatchSelection ids={(data?.items || []).map((item: Obj) => item.id)} selected={selected} onChange={setSelected} onSelectAll={() => selectAll()} busy={pending} />}
     {selected.length > 0 && <div className="bulk-actions">{trash ? <><button className="button small" disabled={busy} onClick={() => act('restore')}>恢复所选</button><button className="button small danger-text" disabled={busy} onClick={() => setConfirm({ action: 'purge', ids: [...selected] })}>永久删除所选</button></> : <button className="button small danger-text" disabled={busy} onClick={() => setConfirm({ action: 'trash', ids: [...selected] })}>删除所选</button>}</div>}
     {error && <p className="error-text" role="alert">{error}</p>}
-    {!data ? <LoadingState>加载中…</LoadingState> : !data.items.length ? <EmptyState title={trash ? '回收站为空' : '暂无文档'} /> : <div className="today-task-list">{data.items.map((item: Obj) => <article className="today-task-row" key={item.id}>
+    {!trash && (!kind || kind === 'deep') && <ReadingWork query={query} onCount={setWorkCount} onUpdated={() => setRevision(value => value + 1)} />}
+    {!data ? <LoadingState>加载中…</LoadingState> : !data.items.length ? (trash || (kind && kind !== 'deep') || !workCount ? <EmptyState title={trash ? '回收站为空' : '暂无文档'} /> : null) : <div className="today-task-list">{data.items.map((item: Obj) => <article className="today-task-row" key={item.id}>
       {selecting && <input className="document-choice" type="checkbox" aria-label={`选择文档 ${item.title}`} disabled={busy} checked={selected.includes(item.id)} onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} />}
       <div className="today-task-name"><strong>{item.title}</strong><div className="task-row-meta"><span>{names[item.kind]}</span><time>{fmtDate(item.created_at, true)}</time></div></div>
       <div className="task-record-actions">{trash ? <><button className="button small" disabled={busy} onClick={() => act('restore', [item.id])}>恢复</button><button className="text-button danger-text" disabled={busy} onClick={() => setConfirm({ action: 'purge', ids: [item.id] })}>永久删除</button></> : <><button className="button primary small" disabled={busy} onClick={() => download(item)}>下载</button><details className="task-record-menu"><summary aria-label={`更多操作：${item.title}`}>···</summary><div className="task-menu-items"><button className="text-button" disabled={busy} onClick={() => setEditor(item)}>编辑</button><button className="text-button" disabled={busy} onClick={() => mutate(() => post(`/document-library/${item.id}/open-folder`))}>文件夹</button><button className="text-button danger-text" disabled={busy} onClick={() => setConfirm({ action: 'trash', ids: [item.id] })}>删除</button></div></details></>}</div>

@@ -309,11 +309,19 @@ class Store:
                 content['uploaded_pdf_sha256'] = paper['uploaded_pdf_sha256']
             content['resources'] = resource_signature(paper.get('resources'))
             digest = hashlib.sha256(dumps(substantive(content)).encode()).hexdigest()
+            # A user PDF's source version is its immutable file, not a later
+            # correction to its title, date or online abstract. Keep existing
+            # selections and verified full-text analyses when filling metadata.
+            same_uploaded_file = bool(old and paper.get('uploaded_pdf_sha256') and
+                                      paper.get('uploaded_pdf_sha256') == previous.get('uploaded_pdf_sha256'))
+            if same_uploaded_file:
+                digest = previous['content_hash']
             version_id = 'pv_' + hashlib.sha256((pid + digest).encode()).hexdigest()[:24]
             old_version = db.execute('SELECT id FROM paper_versions WHERE paper_id=? AND content_hash=?', (pid, digest)).fetchone()
             prior_content = {key: previous.get(key) for key in content}
             prior_content['resources'] = resource_signature(previous.get('resources'))
             same_content = bool(old) and hashlib.sha256(dumps(substantive(prior_content)).encode()).hexdigest() == digest
+            same_content = same_content or same_uploaded_file
             event_type = 'unchanged' if old_version or same_content else ('new_version' if old else 'new_paper')
             if old and not old_version and not same_content:
                 released = []

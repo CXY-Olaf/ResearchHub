@@ -198,3 +198,14 @@ def test_cancellation_during_source_lookup_is_cancelled_not_failed(archive_app, 
     upload(archive_app)
     assert run(archive_app)['status'] == 'cancelled'
     assert archive_app.client.get('/api/papers').json()['total'] == 0
+
+
+def test_upload_metadata_completion_preserves_source_version_and_reading_selection(archive_app, coarse):
+    h = archive_app
+    upload(h); assert run(h)['status'] == 'completed'
+    paper = h.client.get('/api/papers?source=uploaded').json()['items'][0]
+    response = h.client.post('/api/reading-queue', json={'paper_ids': [paper['id']], 'document_kinds': []})
+    assert response.status_code == 202
+    updated, event = h.store.upsert_paper({**paper, 'published': '2026-09-08', 'arxiv_id': '2609.08977', 'abstract': 'Verified online abstract replaces the PDF opening excerpt.'})
+    assert updated['version_id'] == paper['version_id'] and event == 'unchanged'
+    assert reading_queue.dispatch(h.store)

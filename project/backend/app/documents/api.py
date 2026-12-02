@@ -129,6 +129,9 @@ def all_documents(request: Request, report_date: str | None = None):
         papers = {r['id']: r['title'] for r in db.execute('SELECT id,title FROM papers')}
         jobs = {r['id']: dict(r) for r in db.execute('SELECT j.id,j.report_date,j.status,j.stage,h.purged_at FROM jobs j LEFT JOIN task_history h ON h.job_id=j.id')}
         ids = [r['paper_id'] for r in db.execute('SELECT DISTINCT paper_id FROM document_artifacts UNION SELECT DISTINCT paper_id FROM document_tasks').fetchall()]
+        generated = {}
+        for row in db.execute("SELECT paper_id,kind FROM document_artifacts WHERE json_extract(payload,'$.files.pdf') IS NOT NULL"):
+            generated.setdefault(row['paper_id'], set()).add(row['kind'])
     items = []
     for pid in ids:
         for item in list_documents(store, pid)['items']:
@@ -138,7 +141,8 @@ def all_documents(request: Request, report_date: str | None = None):
             items.append({**item, 'paper_title': papers.get(pid, '已归档论文'), 'report_date': job.get('report_date'),
                           'job_status': job.get('status'), 'job_purged': bool(job.get('purged_at')), 'stage': job.get('stage')})
     items += [item for item in waiting(store) if not report_date or item['report_date'] == report_date]
-    return {'items': sorted(items, key=lambda item: item.get('created_at', ''), reverse=True), 'readings': list_readings(store), 'engine_status': engine_status()}
+    readings = [{**row, 'generated_kinds': sorted(generated.get(row['paper_id'], set()))} for row in list_readings(store)]
+    return {'items': sorted(items, key=lambda item: item.get('created_at', ''), reverse=True), 'readings': readings, 'engine_status': engine_status()}
 
 
 @router.post('/api/reports/{day}/documents', status_code=202)

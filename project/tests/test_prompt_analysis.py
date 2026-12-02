@@ -22,6 +22,16 @@ def template(feature="screen", **extra):
     return {"feature": feature, "template_id": "fixture-template", "version": 1, "name": "测试模板", "body": "关注流式视频记忆", "content_hash": "declared-test-hash", "enabled": True, **extra}
 
 
+def test_classification_preserves_real_truncation_error_instead_of_format_error(local_provider, monkeypatch, tmp_path):
+    def clipped(*_):
+        return analysis._compatible_json({'choices': [{'finish_reason': 'length', 'message': {'content': '{"feature":"classify"'}}]})
+    monkeypatch.setattr(analysis, '_call_api', clipped)
+    result = pa.run_stage('classify', template('classify'), [paper()], tmp_path, 1)
+    assert result['status'] == 'failed' and result['model_calls_actual'] == 1
+    assert '长度上限' in result['reason']
+    assert '格式不符合' not in result['reason']
+
+
 def test_coarse_overview_uses_existing_screen_call_and_rejects_fulltext_claim(tmp_path, local_provider):
     local_provider['answer'] = answer(overview='研究流式视频理解，使用分层记忆组织信息。')
     result = pa.run_stage('screen', template(), [paper()], tmp_path, 1)

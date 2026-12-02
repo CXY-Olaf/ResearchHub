@@ -26,7 +26,7 @@ def main():
                 if url.path=='/api/status':route.fulfill(json={'today':'2026-12-02','active_job':None,'latest_report':None,'counts':{}});return
                 if url.path=='/api/taxonomy':route.fulfill(json={'domain':[],'task':[],'method':[]});return
                 if url.path=='/api/desktop-control':route.fulfill(json={'available':False});return
-                assert url.path.startswith('/api/document-library'),url.path
+                assert url.path.startswith(('/api/document-library','/api/documents')),url.path
                 response=client.request(request.method,url.path+('?' + url.query if url.query else ''),content=request.post_data_buffer,
                     headers={'Content-Type':request.headers.get('content-type','application/json')})
                 route.fulfill(status=response.status_code,body=response.content,headers={'Content-Type':response.headers.get('content-type','application/json')})
@@ -90,6 +90,17 @@ def main():
                 page.set_viewport_size({'width':width,'height':1000})
                 assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
                 page.screenshot(path=str(out/f'batch-{width}.png'),full_page=True)
+            paper,_=store.upsert_paper({'title':'精读输出超限测试论文','authors':['Synthetic'], 'url':'https://example.org/synthetic-reading-failure', 'source':'synthetic'})
+            store.save_reading(paper['id'],{'status':'failed','reading_level':'abstract_screened','paper_version':paper.get('version'),'paper_version_id':paper['version_id'],'origin':'manual','error':'模型输出达到长度上限，未得到完整结果。'})
+            page.get_by_label('搜索文档',exact=True).fill('')
+            page.get_by_label('文档类型',exact=True).select_option('deep')
+            work=page.get_by_role('region',name='精读与文档进度')
+            expect(work.get_by_role('link',name='精读输出超限测试论文',exact=True)).to_be_visible()
+            expect(work.get_by_text('精读未完成',exact=True)).to_be_visible()
+            expect(work.get_by_role('button',name='重试精读',exact=True)).to_be_visible()
+            expect(page.get_by_text('暂无文档',exact=True)).not_to_be_visible()
+            work.get_by_role('button',name='未完成原因说明').hover()
+            expect(page.get_by_role('tooltip')).to_contain_text('长度上限')
             assert not errors,errors
             browser.close()
         print(json.dumps({'upload':True,'edit':True,'search':True,'download':True,'trash_restore_purge':True,'real_sqlite':True,'model_calls':0}))

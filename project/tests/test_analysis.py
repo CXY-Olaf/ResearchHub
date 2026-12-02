@@ -147,6 +147,7 @@ def test_compatible_adapter_http_contract(monkeypatch):
         assert body['model'] == 'synthetic-test-only'
         assert body['messages'][0]['content'] == 'synthetic isolated test'
         assert body['response_format'] == {'type': 'json_object'}
+        assert body['max_tokens'] >= 8192
         assert str(request.url) == 'http://localhost:9999/v1/chat/completions'
         return httpx.Response(200, json={'choices': [{'message': {'content': json.dumps(output())}}],
                                         'usage': {'total_tokens': 42}})
@@ -157,6 +158,21 @@ def test_compatible_adapter_http_contract(monkeypatch):
     with pytest.raises(analysis.ReadingCancelled):
         analysis._call_api('do not send', lambda: True)
     assert len(requests) == 1
+
+
+def test_deepseek_json_calls_disable_default_thinking_without_extra_requests(monkeypatch):
+    monkeypatch.setenv('LLM_BASE_URL', 'https://api.deepseek.com/v1')
+    monkeypatch.setenv('LLM_MODEL', 'deepseek-flash')
+    captured = []
+    def respond(request):
+        body = json.loads(request.content); captured.append(body)
+        assert body['thinking'] == {'type': 'disabled'}
+        assert body['max_tokens'] == 8192
+        return httpx.Response(200, json={'choices': [{'message': {'content': json.dumps(output())}, 'finish_reason': 'stop'}]})
+    real_client = httpx.Client
+    monkeypatch.setattr(analysis.httpx, 'Client', lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs))
+    value, _ = analysis._call_api('Return a bounded JSON record.', lambda: False)
+    assert value == output() and len(captured) == 1
 
 
 @pytest.mark.parametrize('content', ['```json\n{"valid":true}\n```', '\ufeff{"valid": true}', [{'type': 'text', 'text': '{"valid":true}'}]])

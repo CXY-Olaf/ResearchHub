@@ -56,11 +56,15 @@ def _short_title(text, width=48):
     return text
 
 
-def render_tex(paper, template, outputs, coverage):
+def render_tex(paper, template, outputs, coverage, narrative=None, catalog=None):
     layout = validate_layout(template['layout'])
     slides = template['kind'] == 'slides'
     label = '部分内容' if coverage['completed_chunks'] < coverage['total_chunks'] else '正文提取范围已覆盖'
+    if narrative is not None: label = '论文汇报' if slides else '中文精读'
+    elif template['kind'] == 'translation': label = '中文译文'
     title = paper.get('title', '论文文档')
+    authors = [a if isinstance(a, str) else a.get('name', '') for a in paper.get('authors', [])]
+    byline = '、'.join(authors[:2]) + (' 等' if len(authors) > 2 else '')
     def section_title(item):
         generated = str(item['result'].get('title') or '').strip()
         return generated if template['kind'] != 'translation' and generated else item['source']['heading']
@@ -80,12 +84,16 @@ def render_tex(paper, template, outputs, coverage):
                   r'\usepackage[margin=24mm]{geometry}', r'\usepackage{enumitem}',
                   r'\setlength{\parskip}{0.6em}', r'\setlength{\emergencystretch}{3em}']
     lines += [r'\usepackage{xcolor}', r'\usepackage{hyperref}',
+              r'\usepackage{tabularx}', r'\usepackage{tikz}', r'\usetikzlibrary{positioning,arrows.meta}',
               r'\IfFontExistsTF{Cambria Math}{\newfontfamily\researchsymbols{Cambria Math}}{\newfontfamily\researchsymbols{Latin Modern Math}}',
               r'\IfFontExistsTF{Segoe UI Symbol}{\newfontfamily\researchmarks{Segoe UI Symbol}}{\IfFontExistsTF{DejaVu Sans}{\newfontfamily\researchmarks{DejaVu Sans}}{\let\researchmarks\researchsymbols}}',
               r'\IfFontExistsTF{Segoe UI}{\newfontfamily\researchletters{Segoe UI}}{\IfFontExistsTF{DejaVu Serif}{\newfontfamily\researchletters{DejaVu Serif}}{\let\researchletters\researchsymbols}}',
               rf'\definecolor{{themecolor}}{{HTML}}{{{COLORS[layout["accent"]]}}}',
               r'\hypersetup{colorlinks=true,urlcolor=themecolor,linkcolor=themecolor}',
-              r'\title{' + escape(title) + '}', r'\author{研究工作台}', r'\date{' + escape(label) + '}', r'\begin{document}']
+              r'\title{' + escape(title) + '}', r'\author{' + escape(byline or '研究工作台') + '}', r'\date{' + escape(label) + '}', r'\begin{document}']
+    if narrative is not None:
+        from .narrative_render import render
+        return '\n'.join(lines + render(narrative, catalog, paper, slides, layout['show_outline']) + [r'\end{document}', ''])
     if slides:
         lines += [r'\ifdefined\maketitleframe\maketitleframe\else\frame{\titlepage}\fi',
                   r'\setbeamertemplate{footline}[frame number]', r'\begin{frame}{阅读范围与状态}',
@@ -99,12 +107,14 @@ def render_tex(paper, template, outputs, coverage):
                           *[r'\item ' + escape(heading[:100]) for heading in headings[start:start + 6]],
                           r'\end{itemize}', r'\end{frame}']
     else:
-        lines += [r'\maketitle', r'\noindent\textbf{' + escape(label) + '}',
-                  escape(f'处理 {coverage["completed_chunks"]}/{coverage["total_chunks"]} 块；本文不是论文复现记录。'),
-                  r'\par 来源：' + escape(paper.get('url', '')),
-                  r'\par 图表未做视觉核验；提取的公式可能缺失符号或排版，不以模型补造。']
+        lines += [r'\maketitle', r'\par 来源：' + escape(paper.get('url', ''))]
+        if template['kind'] == 'translation':
+            lines += [r'\par\small 原文页码见正文标记；图形与复杂公式以原论文为准。', r'\clearpage']
+        else:
+            lines += [r'\noindent\textbf{' + escape(label) + '}', escape(f'处理 {coverage["completed_chunks"]}/{coverage["total_chunks"]} 块。')]
         if layout['show_outline']:
             lines += [r'\tableofcontents', r'\clearpage']
+        if template['kind'] == 'translation': lines += [r'\section{论文中文译文}']
     for number, item in enumerate(outputs, 1):
         source, result = item['source'], item['result']
         heading = f'{number}. ' + section_title(item)
@@ -117,13 +127,14 @@ def render_tex(paper, template, outputs, coverage):
                 lines += [r'\vfill{\tiny 来源：' + escape(source_label(source)) + '}',
                           r'\note{' + escape('；'.join(result.get('notes', []))) + '}', r'\end{frame}']
         else:
-            lines += [r'\section{' + escape(heading) + '}', r'{\small 来源：' + escape(source_label(source)) + '}', '']
+            if template['kind'] != 'translation': lines += [r'\section{' + escape(heading) + '}']
+            lines += [r'{\small\color{gray} ' + escape(source_label(source)) + '}', '']
             if layout['bilingual'] and template['kind'] == 'translation':
                 lines += [r'\subsection*{原文}', escape(source['text']), r'\subsection*{译文}']
             for p in paragraphs:
                 lines += [escape(p['text']), r'\par']
-            for note in result.get('notes', []):
-                lines += [r'\paragraph{补充说明} ' + escape(note)]
+            if template['kind'] != 'translation':
+                for note in result.get('notes', []): lines += [r'\paragraph{补充说明} ' + escape(note)]
     evidence_lines = []
     for item in outputs:
         source = item['source']
@@ -132,7 +143,7 @@ def render_tex(paper, template, outputs, coverage):
     if slides:
         for i in range(0, len(evidence_lines), 3):
             lines += [r'\begin{frame}[allowframebreaks]{来源证据}', r'\scriptsize', r'\par\medskip '.join(evidence_lines[i:i+3]), r'\end{frame}']
-    else:
+    elif template['kind'] != 'translation':
         lines += [r'\section{来源证据索引}', *[line + r'\par' for line in evidence_lines]]
     lines += [r'\end{document}', '']
     return '\n'.join(lines)

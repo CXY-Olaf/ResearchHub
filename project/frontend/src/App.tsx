@@ -25,7 +25,7 @@ import HistoryReportPage from './HistoryReportPage'
 import TaskFiles from './TaskFiles'
 
 const emptyTaxonomy: Taxonomy = { domain: [], task: [], method: [] }
-const nav = [{ id: 'today', name: '新增任务', icon: 'sun' }, { id: 'tasks', name: '任务进度', icon: 'activity' }, { id: 'archive', name: '历史任务', icon: 'archive' }, { id: 'papers', name: '论文库', icon: 'book' }, { id: 'documents', name: '文档库', icon: 'file' }, { id: 'api', name: 'API 接口', icon: 'connection' }, { id: 'settings', name: '设置', icon: 'settings' }]
+const nav = [{ id: 'today', name: '新增任务', icon: 'sun' }, { id: 'tasks', name: '任务进度', icon: 'activity' }, { id: 'papers', name: '论文库', icon: 'book' }, { id: 'documents', name: '文档库', icon: 'file' }, { id: 'api', name: 'API 接口', icon: 'connection' }, { id: 'settings', name: '设置', icon: 'settings' }]
 const axes = ['domain', 'task', 'method'] as const
 const axisNames = { domain: '研究领域', task: '任务目标', method: '方法机制' }
 const readStates = ['unread', 'read', 'favorite', 'later', 'irrelevant']
@@ -76,6 +76,7 @@ function PaperRow({ paper, taxonomy }: { paper: Work; taxonomy: Taxonomy }) {
 
 export default function App() {
   const [route, setRoute] = useState(parseRoute)
+  const navPage = ['archive','history'].includes(route.page) ? 'documents' : route.page
   const navigationSection = ['settings','papers'].includes(route.page) ? new URLSearchParams(route.query).get('tab') || '' : ''
   useEffect(() => { window.scrollTo({ top: 0 }); if (window.innerWidth <= 720) document.querySelector('.sidebar nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [route.page, route.id, navigationSection])
   const [status, setStatus] = useState<HubStatus | null>(null)
@@ -87,7 +88,7 @@ export default function App() {
   const [version, setVersion] = useState(0)
   const [desktopAction, setDesktopAction] = useState<'restart' | 'quit' | null>(null)
   const posting = useRef(false)
-  useEffect(() => { const change = () => { const next = parseRoute(); if (window.location.hash.startsWith('#papers?') && new URLSearchParams(window.location.hash.split('?')[1]).get('tab') === 'tasks') window.history.replaceState(null, '', '#tasks' + (next.query ? '?' + next.query : '')); setRoute(next); setActionError(''); setNotice('') }; change(); window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change) }, [])
+  useEffect(() => { const change = () => { const next = parseRoute(); if (window.location.hash.split('?')[0] === '#archive' && next.page === 'tasks') window.history.replaceState(null, '', '#tasks?' + next.query); if (window.location.hash.startsWith('#papers?') && new URLSearchParams(window.location.hash.split('?')[1]).get('tab') === 'tasks') window.history.replaceState(null, '', '#tasks' + (next.query ? '?' + next.query : '')); setRoute(next); setActionError(''); setNotice('') }; change(); window.addEventListener('hashchange', change); return () => window.removeEventListener('hashchange', change) }, [])
   const refresh = useCallback(async () => { try { setStatus(await api<HubStatus>('/status')); setNetworkError('') } catch (e) { setNetworkError((e as Error).message) } }, [])
   useEffect(() => { if (desktopAction) return; refresh(); api<Taxonomy>('/taxonomy').then(t => setTaxonomy({ ...emptyTaxonomy, ...t })).catch(e => setActionError(e.message)); const timer = setInterval(refresh, 2500); return () => clearInterval(timer) }, [refresh, desktopAction])
   const run = useCallback(async (operation: () => Promise<any>, success?: string) => {
@@ -109,7 +110,7 @@ export default function App() {
   return <div className="app-shell"><a className="skip-link" href="#main-content" onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>跳到主要内容</a>
     <aside className="sidebar">
       <a className="brand" href="#today"><span className="brand-mark"><span /><span /><span /></span><span>研究工作台<span className="brand-sub">ResearchHub</span></span></a>
-      <nav aria-label="主导航">{nav.map(n => <a key={n.id} className={route.page === n.id || (route.page === 'paper' && n.id === 'papers') ? 'active' : ''} aria-current={route.page === n.id || (route.page === 'paper' && n.id === 'papers') ? 'page' : undefined} href={`#${n.id}`}><Icon name={n.icon} />{n.name}</a>)}</nav>
+      <nav aria-label="主导航">{nav.map(n => <a key={n.id} className={navPage === n.id || (route.page === 'paper' && n.id === 'papers') ? 'active' : ''} aria-current={navPage === n.id || (route.page === 'paper' && n.id === 'papers') ? 'page' : undefined} href={`#${n.id}`}><Icon name={n.icon} />{n.name}</a>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-utilities">
         <a className="utility-icon" href="#help" aria-label="使用帮助" title="使用帮助"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 16v1" /></svg></a>
         <DesktopControls activeTask={Boolean(status?.active_job)} onPending={setDesktopAction} />
@@ -186,7 +187,7 @@ function Tasks({ version, cancelJob, retryJob, activeJob }: { version: number; c
     load(); const timer = setInterval(load, 2500)
     return () => { live = false; clearInterval(timer) }
   }, [selected, version])
-  return <><TaskHistoryPage version={version} initialView="active" onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
+  return <><TaskHistoryPage version={version} initialView={new URLSearchParams(parseRoute().query).get('view') === 'finished' ? 'finished' : 'all'} onInspect={id => { setDetail(null); setSelected(id); window.location.hash = id ? `tasks?job=${encodeURIComponent(id)}` : 'tasks' }} onCancel={cancelJob} onRetry={retryJob} />
     {(detail || detailError) && <section id="task-inspection" className="task-outcome" aria-label="所选任务"><div className="section-title"><h2>{detail && isActive(detail) ? '任务进度' : '任务结果'}</h2><button className="text-button" onClick={() => { setSelected(''); window.location.hash = 'tasks' }}>收起</button></div>{detailError && <p className="error-text" role="alert">{detailError}</p>}{detail && (isActive(detail) ? <JobProgress job={detail} onCancel={cancelJob} /> : <><span>{label(detail.status)}</span>{detail.error && <p className="error-text">{detail.error}</p>}<div className="inline-actions"><TaskFiles task={{ ...detail, record_date: detail.report_date, report_revision: detail.coarse_report?.revision_id, reviewed_count: detail.coarse_report?.reviewed_count }} onError={setDetailError} />{detail.paper_id && <a className="button small" href={`#paper/${encodeURIComponent(detail.paper_id)}`}>查看论文</a>}{['failed','partial','cancelled'].includes(detail.status) && <button className="button primary small" onClick={() => retryJob(detail.id)}>重试</button>}</div></>)}</section>}
   </>
 }

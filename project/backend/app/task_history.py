@@ -18,16 +18,19 @@ STATUSES = ACTIVE + ('completed', 'partial', 'failed', 'cancelled', 'note')
 RECORDS = """WITH records AS (
  SELECT j.id,'job' AS record_type,j.report_date AS record_date,j.kind,j.status,j.stage,
  COALESCE(NULLIF(h.title,''),j.report_date || ' · ' || CASE j.kind
- WHEN 'daily' THEN '每日报告' WHEN 'historical' THEN '历史检索' WHEN 'reading' THEN '重点精读'
- WHEN 'import' THEN '上传论文' WHEN 'planning' THEN '研究方案建议' WHEN 'document' THEN '论文文档' ELSE '任务' END) AS title,
+ WHEN 'daily' THEN '每日汇报' WHEN 'historical' THEN '历史回查' WHEN 'reading' THEN COALESCE(p.title,'论文')||' · 精读'
+ WHEN 'import' THEN COALESCE(p.title,json_extract(j.request,'$.upload_filename'),'论文')||' · 上传粗读'
+ WHEN 'planning' THEN '研究方案建议'
+ WHEN 'document' THEN COALESCE(p.title,json_extract(j.request,'$.document_paper_snapshot.title'),'论文')||' · '||CASE json_extract(j.request,'$.document_kind') WHEN 'translation' THEN '译文 PDF' WHEN 'slides' THEN '演示稿' ELSE '精读报告' END ELSE '任务' END) AS title,
  COALESCE(h.notes,'') AS notes,COALESCE(h.revision,0) AS revision,h.deleted_at,
  j.created_at,COALESCE(h.updated_at,j.updated_at) AS updated_at,j.started_at,j.finished_at,j.error,
  json_extract(j.checkpoint,'$.preferences.history_days') AS history_days,r.revision_id AS report_revision,
- COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.items')) AS reviewed_count
- FROM jobs j LEFT JOIN task_history h ON h.job_id=j.id LEFT JOIN reports r ON r.job_id=j.id WHERE h.purged_at IS NULL
+ COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.items')) AS reviewed_count,
+ j.paper_id,COALESCE(p.title,json_extract(j.request,'$.document_paper_snapshot.title')) AS paper_title
+ FROM jobs j LEFT JOIN task_history h ON h.job_id=j.id LEFT JOIN reports r ON r.job_id=j.id LEFT JOIN papers p ON p.id=j.paper_id WHERE h.purged_at IS NULL
  UNION ALL
  SELECT id,'manual',record_date,'manual','note','手动记录',title,notes,revision,deleted_at,
- created_at,updated_at,NULL,NULL,NULL,NULL,NULL,NULL FROM task_journal
+ created_at,updated_at,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM task_journal
 ) """
 
 
@@ -75,7 +78,7 @@ def query(store, *, q='', kind='', status='', date_from='', date_to='', trash=Fa
                 raise HTTPException(422, '单次最多选择10000条，请缩小日期或状态范围。')
             rows = db.execute(RECORDS + 'SELECT id FROM records' + eligible + ' ORDER BY record_date DESC,created_at DESC,id', args).fetchall()
             return {'ids': [row['id'] for row in rows], 'total': count, 'skipped_active': total - count}
-        rows = db.execute(RECORDS + 'SELECT * FROM records' + where + ' ORDER BY record_date DESC,created_at DESC,id LIMIT ? OFFSET ?', args + [page_size, (page - 1) * page_size]).fetchall()
+        rows = db.execute(RECORDS + "SELECT * FROM records" + where + " ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,CASE WHEN status='queued' THEN created_at END ASC,record_date DESC,created_at DESC,id LIMIT ? OFFSET ?", args + [page_size, (page - 1) * page_size]).fetchall()
     return {'items': [dict(row) for row in rows], 'total': total, 'page': page, 'page_size': page_size, 'today': today()}
 
 

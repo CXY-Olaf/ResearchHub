@@ -8,6 +8,8 @@ test('legacy task links and malformed IDs never open a paper list or crash', () 
   assert.deepEqual(parseRoute(), { page: 'tasks', id: '', query: 'job=job-1' })
   window.location.hash = '#does-not-exist'
   assert.equal(parseRoute().page, 'today')
+  window.location.hash = '#archive'
+  assert.deepEqual(parseRoute(), { page: 'tasks', id: '', query: 'view=finished' })
   assert.equal(routeId('%E0%A4%A'), '%E0%A4%A')
   window.location.hash = '#papers?q=memory%3Fagent'
   assert.equal(new URLSearchParams(parseRoute().query).get('q'), 'memory?agent')

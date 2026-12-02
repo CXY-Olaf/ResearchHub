@@ -48,6 +48,7 @@ export const parseRoute = () => {
   const id = slash < 0 ? '' : path.slice(slash + 1)
   const params = new URLSearchParams(query)
   if (page === 'papers' && params.get('tab') === 'tasks') { page = 'tasks'; params.delete('tab') }
+  if (page === 'archive' && !params.get('date')) { page = 'tasks'; params.set('view', 'finished') }
   if (!['today', 'tasks', 'archive', 'history', 'documents', 'papers', 'paper', 'api', 'settings', 'help'].includes(page)) page = 'today'
   return { page, id, query: params.toString() }
 }

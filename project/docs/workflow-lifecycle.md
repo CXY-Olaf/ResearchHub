@@ -23,3 +23,19 @@ cancel an active worker, or invalidate a generated PDF.
   action errors are separate so background refresh cannot hide failed actions.
   Old task links normalize before rendering; invalid route IDs cannot crash the
   page. Task completion shows a result with usable actions on the same page.
+
+## Paper-level composition
+
+Full explanation reports and slide decks use one shared evidence-reading
+contract and source grouping. Content/style templates are applied at a separate
+paper-level composition stage, so changing the output style does not require
+reading the same source again. The plan contains ordered argumentative roles,
+grounded claims, method-flow steps, experimental tables and speaker notes.
+Evidence references must resolve to previously verified source quotations;
+table values are checked against the referenced source text. Reader inferences
+and proposed experiments are marked separately from paper facts.
+
+Translation remains sequential. It does not use synthesis to shorten the paper,
+and the renderer avoids a separate section or quote appendix for every physical
+chunk. Builtin output prompts live in `backend/latex/prompts/`; upgrades advance
+bindings that follow the current builtin version while retaining custom bindings.

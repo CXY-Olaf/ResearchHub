@@ -74,7 +74,7 @@ def main():
         page.goto(base + '/#settings?tab=reading', wait_until='networkidle')
         expect(page.get_by_role('tab', name='精读提示词', exact=True)).to_have_attribute('aria-selected', 'true')
         expect(page.locator('.prompt-feature-list>button')).to_have_count(1)
-        expect(page.locator('.sidebar nav a')).to_have_count(7)
+        expect(page.locator('.sidebar nav a')).to_have_count(6)
         body = page.locator('#prompt-template-body')
         expect(body).to_have_attribute('readonly', '')
         assert page.get_by_role('button', name='编辑草稿').count() == 0

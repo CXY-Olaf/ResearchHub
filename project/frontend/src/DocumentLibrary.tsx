@@ -8,7 +8,7 @@ import ConfirmAction from './ConfirmAction'
 import HelpHint from './HelpHint'
 import LoadingState from './LoadingState'
 import EmptyState from './EmptyState'
-import BatchSelection, { BatchToggle } from './BatchSelection'
+import BatchSelection, { BatchToggle, SelectAllButton } from './BatchSelection'
 import { readPageSize, savePageSize } from './library-preferences'
 import ReadingWork from './ReadingWork'
 
@@ -103,7 +103,7 @@ export default function DocumentLibrary() {
       <select aria-label="文档类型" value={kind} onChange={event => setKind(event.target.value)}><option value="">全部类型</option><option value="coarse">粗读</option><option value="deep">精读</option><option value="uploaded">导入</option></select>
       <button className={`button ${trash ? 'active' : ''}`} onClick={() => setTrash(!trash)}>{trash ? '返回文档' : '回收站'}</button>
       {!trash && <><input ref={upload} type="file" hidden multiple accept=".pdf,.pptx,.ppt,.tex,.zip,.docx" onChange={event => importFiles(event.target.files)} /><button className="button primary" disabled={busy} onClick={() => upload.current?.click()}>新增</button><HelpHint label="新增文档">上传本地 PDF、演示稿、Word、TeX 或源码包，每个文件最多 50 MB。</HelpHint></>}
-      <BatchToggle active={selecting} disabled={pending || (!total && !selecting)} onClick={() => { setSelecting(!selecting); setSelected([]) }} />
+      <>{!selecting && <SelectAllButton disabled={pending || !total} onClick={() => { setSelecting(true); selectAll() }} />}<BatchToggle active={selecting} disabled={pending || (!total && !selecting)} onClick={() => { setSelecting(!selecting); setSelected([]) }} /></>
     </CollectionToolbar>
     <div className="list-result-controls"><span>{total} 项文档</span><div className="inline-actions">{trash && <button className="text-button danger-text" disabled={pending || !total} onClick={() => selectAll(true)}>清空回收站</button>}</div></div>
     {selecting && <BatchSelection ids={(data?.items || []).map((item: Obj) => item.id)} selected={selected} onChange={setSelected} onSelectAll={() => selectAll()} busy={pending} />}

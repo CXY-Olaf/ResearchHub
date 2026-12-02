@@ -16,7 +16,7 @@ SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['title',
 
 def document_chunks(units, kind):
     """Keep translation granular; group adjacent pages for coherent summaries."""
-    limit = {'translation': 2200, 'explanation': 12000, 'slides': 24000}[kind]
+    limit = {'translation': 6000, 'explanation': 12000, 'slides': 12000}[kind]
     parts = analysis._chunks(units, limit=limit)
     if kind == 'translation': return parts
     groups, current = [], []
@@ -103,6 +103,6 @@ def validate_result(value, source, kind):
             raise templates.DocumentError('模型证据摘录与原文不匹配。')
         citation['quote'] = matched[:240]
     jsonschema.validate(value, SCHEMA)
-    if kind == 'translation' and sum(len(p['text']) for p in value['paragraphs']) < min(100, len(source['text']) * .18):
+    if kind == 'translation' and sum(len(p['text']) for p in value['paragraphs']) < max(1, len(source['text'].strip()) * .22):
         raise templates.DocumentError('译文过短，不能用摘要替代已请求段落。')
     return value

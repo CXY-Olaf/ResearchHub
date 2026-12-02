@@ -66,7 +66,13 @@ def ensure(store):
     with store.connect(True) as db:
         for kind in KINDS:
             k = kind['id']
-            values = validate(defaults[k]['name'], k, defaults[k]['prompt'], DEFAULT_LAYOUT)
+            if defaults[k].get('prompt_file'):
+                folder = (ROOT / 'backend' / 'latex').resolve()
+                path = (folder / defaults[k]['prompt_file']).resolve()
+                if not path.is_relative_to(folder): raise DocumentError('内置提示词路径无效。', 503)
+                prompt = path.read_text(encoding='utf-8')
+            else: prompt = defaults[k]['prompt']
+            values = validate(defaults[k]['name'], k, prompt, DEFAULT_LAYOUT)
             tid = 'builtin_document_' + k
             row = db.execute('SELECT latest_version FROM document_templates WHERE id=?', (tid,)).fetchone()
             v = row['latest_version'] if row else 1
@@ -74,9 +80,11 @@ def ensure(store):
                 db.execute('INSERT INTO document_templates VALUES(?,?,?,?,NULL)', (tid, k, 1, v))
                 _insert(db, tid, v, values, True)
             elif _revision(db, tid)['content_hash'] != digest(values):
+                previous_version = v
                 v += 1
                 _insert(db, tid, v, values, True)
                 db.execute('UPDATE document_templates SET latest_version=? WHERE id=?', (v, tid))
+                db.execute('UPDATE document_bindings SET version=? WHERE kind=? AND template_id=? AND version=?', (v, k, tid, previous_version))
             db.execute('INSERT OR IGNORE INTO document_bindings VALUES(?,?,?)', (k, tid, v))
 
 

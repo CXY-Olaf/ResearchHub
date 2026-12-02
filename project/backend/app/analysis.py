@@ -409,7 +409,7 @@ def _compatible_json(value):
     return result
 
 
-def _call_api(prompt, cancelled):
+def _call_api(prompt, cancelled, *, max_output_tokens=None, response_path=None):
     _check(cancelled)
     timeout = _limit('LLM_TIMEOUT_SECONDS', 180, 10, 900)
     base = _getenv('LLM_BASE_URL', '').rstrip('/')
@@ -423,6 +423,8 @@ def _call_api(prompt, cancelled):
     body = {'model': _getenv('LLM_MODEL'), 'messages': [{'role': 'user', 'content': prompt}],
             'response_format': {'type': 'json_object'},
             'max_tokens': _limit('LLM_MAX_OUTPUT_TOKENS', 8192, 1000, 32000)}
+    if max_output_tokens is not None:
+        body['max_tokens'] = max(1000, min(32000, int(max_output_tokens)))
     # Current DeepSeek models enable high-effort thinking by default. These
     # calls require bounded JSON records; reserve output for the actual record.
     # https://api-docs.deepseek.com/guides/thinking_mode/
@@ -442,6 +444,8 @@ def _call_api(prompt, cancelled):
     except httpx.RequestError:
         raise ValueError('模型接口无法连接或请求超时；请检查网络与 Base URL。') from None
     _check(cancelled)
+    if response_path is not None:
+        _write(response_path, value)
     return _compatible_json(value), value.get('usage')
 
 

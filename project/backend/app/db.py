@@ -26,6 +26,8 @@ def decode(text, default=None):
 
 def identities(paper: dict) -> list[str]:
     result = []
+    if re.fullmatch(r'[a-f0-9]{64}', str(paper.get('uploaded_pdf_sha256') or '')):
+        result.append('uploaded_pdf:' + paper['uploaded_pdf_sha256'])
     aid = paper.get('arxiv_id')
     if aid:
         aid = re.sub(r'v\d+$', '', aid.removeprefix('https://arxiv.org/abs/'))
@@ -161,7 +163,7 @@ class Store:
                 if any(previous.get(k) != request.get(k) for k in identity_fields):
                     raise ValueError('幂等键已用于不同请求')
                 return self.job(row['id'], db), True, None
-            row = db.execute("SELECT id,kind,paper_id,request FROM jobs WHERE report_date=? AND status IN ('queued','running')", (date,)).fetchone()
+            row = None if request.get('kind') == 'import' else db.execute("SELECT id,kind,paper_id,request FROM jobs WHERE report_date=? AND kind<>'import' AND status IN ('queued','running')", (date,)).fetchone()
             if row:
                 active_request = decode(row['request'])
                 if row['kind'] != request.get('kind', 'daily') or row['paper_id'] != request.get('paper_id') or any(active_request.get(key) != request.get(key) for key in ('planning_text', 'document_kind', 'document_template_id', 'document_template_version')):
@@ -301,6 +303,8 @@ class Store:
             paper.update(id=pid, first_seen_at=old['first_seen_at'] if old else timestamp, retrieved_at=timestamp)
             # Retrieval timestamps and derived classifications are not substantive version changes.
             content = {key: paper.get(key) for key in ('title', 'abstract', 'authors', 'arxiv_id', 'version', 'doi', 'updated', 'venue', 'venue_status', 'track', 'resources')}
+            if paper.get('uploaded_pdf_sha256'):
+                content['uploaded_pdf_sha256'] = paper['uploaded_pdf_sha256']
             content['resources'] = resource_signature(paper.get('resources'))
             digest = hashlib.sha256(dumps(substantive(content)).encode()).hexdigest()
             version_id = 'pv_' + hashlib.sha256((pid + digest).encode()).hexdigest()[:24]
@@ -456,7 +460,7 @@ class Store:
         if revision:
             row = db.execute('SELECT payload FROM reports WHERE report_date=? AND revision_id=?', (report_date, revision)).fetchone()
         else:
-            row = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind<>'historical' ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1", (report_date,)).fetchone()
+            row = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind='daily' ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1", (report_date,)).fetchone()
         return decode(row['payload']) if row else None
 
     def preferences(self):

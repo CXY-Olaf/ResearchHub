@@ -18,6 +18,10 @@ class Cancelled(Exception):
 
 
 def run(store, job, owner):
+    if job['kind'] == 'import':
+        from .paper_imports import run_import
+        run_import(store, job, owner)
+        return
     if job['kind'] == 'planning':
         run_planning_job(store, job, owner)
         return

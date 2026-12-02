@@ -29,7 +29,7 @@ export default function LibraryFilters({ filters, taxonomy, facets, views, busy,
     <header><div><h2>筛选论文</h2><p>先按粗读标签挑方向，其他条件按需展开。同组标签可多选。</p></div><button type="button" className="text-button" onClick={onClose}>收起筛选</button></header>
     <form onSubmit={e => { e.preventDefault(); onApply(draft) }}>
       <div className="library-tag-pickers">{fields.map(([axis, title]) => <TagPicker key={axis} title={title} tags={taxonomy[axis]} value={draft[axis] || ''} onChange={value => set(axis, value)} />)}</div>
-      <div className="library-common-filters">{select('source', '论文来源', (facets.sources || []).map((v: Obj) => ({ value: v.value, name: ({ arxiv: 'arXiv', github: 'GitHub' } as Obj)[v.value] || v.value })))}{select('year', '发表年份', facets.years || [])}{select('reading_status', '阅读状态', ['unread', 'read', 'favorite', 'later', 'irrelevant'].map(value => ({ value, name: label(value) })))}</div>
+      <div className="library-common-filters">{select('source', '论文来源', (facets.sources || []).map((v: Obj) => ({ value: v.value, name: ({ uploaded: '我上传的', arxiv: 'arXiv', github: 'GitHub' } as Obj)[v.value] || v.value })))}{select('year', '发表年份', facets.years || [])}{select('reading_status', '阅读状态', ['unread', 'read', 'favorite', 'later', 'irrelevant'].map(value => ({ value, name: label(value) })))}</div>
       <details className="library-more-filters"><summary>更多条件：会议、资源与能力</summary><div className="library-common-filters">
         {select('venue', '发表会议', facets.venues || [])}
         <label className="field">论文类别<input value={draft.track || ''} onChange={e => set('track', e.target.value)} placeholder="如 main、Findings、workshop" /></label>

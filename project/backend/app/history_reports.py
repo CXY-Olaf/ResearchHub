@@ -11,14 +11,14 @@ router = APIRouter(prefix='/api/history-reports', tags=['history-reports'])
 
 def result(store, jid):
     with store.connect() as db:
-        row = db.execute("SELECT r.payload,j.checkpoint FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.id=? AND j.kind='historical'", (jid,)).fetchone()
+        row = db.execute("SELECT r.payload,j.checkpoint FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.id=? AND j.kind IN ('historical','import')", (jid,)).fetchone()
     if not row:
         raise HTTPException(404, '这次回查尚无已保存的粗读结果，或结果已删除。')
     report = decode(row['payload'])
     state = decode(row['checkpoint'])
     # Legacy snapshots remain stored unchanged; their dedicated view identifies
     # the task correctly without exposing them as the day's latest briefing.
-    return {**report, 'report_kind': 'historical', 'history_days': report.get('history_days', state.get('preferences', {}).get('history_days', 90)),
+    return {**report, 'report_kind': report.get('report_kind', 'historical'), 'history_days': report.get('history_days', state.get('preferences', {}).get('history_days', 90)),
             'window_start': report.get('window_start', state.get('window_start')), 'window_end': report.get('window_end', state.get('window_end'))}
 
 

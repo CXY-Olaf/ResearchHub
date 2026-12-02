@@ -17,7 +17,7 @@ LIMIT = 50 * 1024 * 1024
 EXTENSIONS = {'.pdf', '.pptx', '.ppt', '.tex', '.zip', '.docx'}
 CATALOG = """WITH files AS (
  SELECT 'coarse_'||r.revision_id AS id,'coarse' AS kind,
-   CASE WHEN j.kind='historical' THEN '历史回查' ELSE '每日汇报' END||' · '||r.report_date AS title,
+   CASE j.kind WHEN 'historical' THEN '历史回查' WHEN 'import' THEN '上传论文粗读' ELSE '每日汇报' END||' · '||r.report_date AS title,
    r.created_at,'.pdf' AS extension FROM reports r JOIN jobs j ON j.id=r.job_id
    WHERE COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.reviewed_items'),json_array_length(r.payload,'$.items'),0)>0
  UNION ALL
@@ -125,7 +125,7 @@ def stored_file(store, db, item):
     if item['kind'] == 'coarse':
         row = db.execute('SELECT report_date,job_id FROM reports WHERE revision_id=?', (item['id'].removeprefix('coarse_'),)).fetchone()
         job = db.execute('SELECT kind FROM jobs WHERE id=?', (row['job_id'],)).fetchone()
-        folder = store.root / 'reports' / 'history' / row['job_id'] if job['kind'] == 'historical' else store.root / 'reports' / row['report_date'][:4] / row['report_date'][5:7] / row['report_date']
+        folder = store.root / 'reports' / 'history' / row['job_id'] if job['kind'] in ('historical', 'import') else store.root / 'reports' / row['report_date'][:4] / row['report_date'][5:7] / row['report_date']
         return folder / 'revisions' / item['id'].removeprefix('coarse_') / 'report.pdf'
     table = 'document_artifacts' if item['kind'] == 'deep' else 'document_library'
     key = item['id'].removeprefix('deep_') if item['kind'] == 'deep' else item['id']
@@ -183,7 +183,7 @@ def download(request: Request, ident: str):
         from .documents.templates import DocumentError
         from fastapi.responses import Response
         report = None
-        if job['kind'] == 'historical':
+        if job['kind'] in ('historical', 'import'):
             from .history_reports import result
             report = result(store, source['job_id'])
         try:
@@ -204,11 +204,11 @@ def folder(request: Request, ident: str, body: OpenFolderRequest):
         item = entry(db, ident)
         path = stored_file(store, db, item)
         source = db.execute('SELECT payload,job_id FROM reports WHERE revision_id=?', (ident.removeprefix('coarse_'),)).fetchone() if item['kind'] == 'coarse' else None
-        historical = source and db.execute('SELECT kind FROM jobs WHERE id=?', (source['job_id'],)).fetchone()['kind'] == 'historical'
+        historical = source and db.execute('SELECT kind FROM jobs WHERE id=?', (source['job_id'],)).fetchone()['kind'] in ('historical', 'import')
     if source and not path.parent.is_dir():
         from .reports import materialize
         report = decode(source['payload'])
         if historical:
-            report = {**report, 'report_kind': 'historical'}
+            report = {**report, 'report_kind': report.get('report_kind', 'historical')}
         materialize(store.root, report)
     return output_folder(store, 'reports' if item['kind'] == 'coarse' else 'documents', str(path.parent.relative_to(store.root)), open_folder=True)

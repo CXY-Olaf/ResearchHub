@@ -65,7 +65,7 @@ def export_pdf(store, report_date, revision=None, *, report=None):
         _locks[key] = lock, users + 1
     try:
         with _exporting(store), lock:
-            folder = (root / 'reports' / 'history' / report['job_id'] if report.get('report_kind') == 'historical' else root / 'reports' / report_date[:4] / report_date[5:7] / report_date) / 'revisions' / rid
+            folder = (root / 'reports' / 'history' / report['job_id'] if report.get('report_kind') in ('historical', 'import') else root / 'reports' / report_date[:4] / report_date[5:7] / report_date) / 'revisions' / rid
             target = folder / 'report.pdf'
             fingerprint = folder / 'report.pdf.sha256'
             with store.connect(True) as db:

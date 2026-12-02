@@ -36,6 +36,6 @@ export default function HelpHint({ label, children }: { label: string; children:
   }, [open])
   return <span className="setting-help" onMouseEnter={show} onMouseLeave={leave}>
     <button ref={button} type="button" className="setting-help-button" aria-label={`${label}说明`} aria-describedby={open ? id : undefined} aria-expanded={open} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onClick={e => { e.preventDefault(); setOpen(true) }} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false) } }}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="9" /><path d="M12 6.5v7M12 16v1" /></svg></button>
-    {open && createPortal(<span ref={tooltip} id={id} className="setting-help-tooltip" role="tooltip" style={position} onMouseEnter={show} onMouseLeave={leave}>{children}</span>, document.body)}
+    {open && createPortal(<span ref={tooltip} id={id} className="setting-help-tooltip" role="tooltip" style={position} onMouseEnter={show} onMouseLeave={leave}>{children}</span>, button.current?.closest('dialog') || document.body)}
   </span>
 }

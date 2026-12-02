@@ -28,6 +28,7 @@ from .task_history import router as task_history_router
 from .reading_queue import router as reading_queue_router
 from .history_reports import router as history_reports_router
 from .document_library import router as document_library_router
+from .paper_imports import router as paper_imports_router
 from .file_locations import OpenFolderRequest, output_folder
 from .schemas import AnnotationRequest, JobCreationResponse, JobRequest, JobResponse, ReadingRequest, SettingsRequest
 from .settings import DATA, ROOT, config, dumps, now, today
@@ -46,6 +47,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1
 app.include_router(prompt_router)
 app.include_router(history_reports_router)
 app.include_router(document_library_router)
+app.include_router(paper_imports_router)
 app.include_router(management_router)
 app.include_router(research_plan_router)
 app.include_router(documents_router)
@@ -224,9 +226,9 @@ def create_document_job(request: Request, paper_id, payload):
 def status(request: Request):
     s = store(request)
     with s.connect() as db:
-        active = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").fetchone()
-        latest = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind<>'historical' ORDER BY r.report_date DESC,r.created_at DESC,r.rowid DESC LIMIT 1").fetchone()
-        counts = {'papers': db.execute('SELECT COUNT(*) FROM papers p WHERE p.id NOT IN (SELECT paper_id FROM paper_trash) AND ' + LIBRARY_VISIBLE_SQL).fetchone()[0], 'reports': db.execute("SELECT COUNT(DISTINCT r.report_date) FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind<>'historical'").fetchone()[0]}
+        active = db.execute("SELECT id FROM jobs WHERE status IN ('queued','running') ORDER BY CASE WHEN status='running' THEN 0 ELSE 1 END,created_at LIMIT 1").fetchone()
+        latest = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind='daily' ORDER BY r.report_date DESC,r.created_at DESC,r.rowid DESC LIMIT 1").fetchone()
+        counts = {'papers': db.execute('SELECT COUNT(*) FROM papers p WHERE p.id NOT IN (SELECT paper_id FROM paper_trash) AND ' + LIBRARY_VISIBLE_SQL).fetchone()[0], 'reports': db.execute("SELECT COUNT(DISTINCT r.report_date) FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind='daily'").fetchone()[0]}
     return {'today': today(), 'timezone': 'Asia/Shanghai', 'active_job': s.job(active['id']) if active else None,
             'latest_report': decode(latest['payload']) if latest else None, 'model': analysis.status(), 'counts': counts}
 
@@ -278,7 +280,7 @@ def retry(request: Request, jid: str):
             raise HTTPException(404, '任务不存在')
         if job['status'] in ACTIVE:
             return job
-        other = db.execute("SELECT id FROM jobs WHERE report_date=? AND status IN ('queued','running')", (job['report_date'],)).fetchone()
+        other = None if job['kind'] == 'import' else db.execute("SELECT id FROM jobs WHERE report_date=? AND kind<>'import' AND status IN ('queued','running')", (job['report_date'],)).fetchone()
         if other:
             raise HTTPException(409, '该日期已有活动任务，请先完成或取消')
         checkpoint = job['checkpoint']
@@ -320,12 +322,12 @@ def briefing_files(request: Request, q: str = Query('', max_length=200), page: i
              r.created_at,j.kind,
              CASE WHEN j.kind='historical' THEN COALESCE(json_extract(r.payload,'$.history_days'),json_extract(j.checkpoint,'$.preferences.history_days'),90) END AS history_days,
              COALESCE(json_extract(r.payload,'$.reviewed_count'),json_array_length(r.payload,'$.reviewed_items'),json_array_length(r.payload,'$.items'),0) AS reviewed_count
-      FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind IN ('daily','historical')
+      FROM reports r JOIN jobs j ON j.id=r.job_id WHERE j.kind IN ('daily','historical','import')
     ), ranked AS (
-      SELECT *,ROW_NUMBER() OVER(PARTITION BY CASE WHEN kind='historical' THEN id ELSE record_date END ORDER BY created_at DESC,report_revision DESC) AS latest
+      SELECT *,ROW_NUMBER() OVER(PARTITION BY CASE WHEN kind IN ('historical','import') THEN id ELSE record_date END ORDER BY created_at DESC,report_revision DESC) AS latest
       FROM files WHERE reviewed_count>0
     ) """
-    condition = " WHERE latest=1 AND (record_date LIKE ? OR CASE WHEN kind='historical' THEN '历史回查' ELSE '每日汇报' END LIKE ?)"
+    condition = " WHERE latest=1 AND (record_date LIKE ? OR CASE kind WHEN 'historical' THEN '历史回查' WHEN 'import' THEN '上传论文' ELSE '每日汇报' END LIKE ?)"
     term = '%' + q.strip() + '%'
     with store(request).connect() as db:
         db.execute('BEGIN')
@@ -340,7 +342,7 @@ def reports(request: Request):
         rows = db.execute("""SELECT payload FROM (
             SELECT payload,report_date,ROW_NUMBER() OVER (
                 PARTITION BY report_date ORDER BY created_at DESC,rowid DESC) AS latest
-            FROM reports WHERE job_id IN (SELECT id FROM jobs WHERE kind<>'historical')) WHERE latest=1 ORDER BY report_date DESC""").fetchall()
+            FROM reports WHERE job_id IN (SELECT id FROM jobs WHERE kind='daily')) WHERE latest=1 ORDER BY report_date DESC""").fetchall()
     result = []
     for row in rows:
         report = decode(row['payload'])
@@ -366,7 +368,7 @@ def reconcile_report_library(request: Request, report_date: str):
 def revisions(request: Request, report_date: str):
     validate_date(report_date)
     with store(request).connect() as db:
-        rows = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind<>'historical' ORDER BY r.created_at DESC,r.rowid DESC", (report_date,)).fetchall()
+        rows = db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind='daily' ORDER BY r.created_at DESC,r.rowid DESC", (report_date,)).fetchall()
     return {'items': [{k: decode(r['payload'])[k] for k in ('revision_id', 'created_at', 'status', 'summary')} for r in rows]}
 
 

@@ -25,7 +25,7 @@ def render(report: dict) -> str:
     detailed = report.get('reviewed_items', report['items']) if coarse else report['items']
     overview = (f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；粗读记录 {len(detailed)} 篇，优先推荐 {len(report['items'])} 篇。" if coarse else
                 f"新增论文 {s['new_papers']} 篇；实质更新 {s['updates']} 项；完成精读 {s['deep_reads']} 篇；待精读 {s['deferred']} 篇。")
-    lines = [f"# {'历史回查粗读汇报' if report.get('report_kind') == 'historical' else '研究日报'} · {report['report_date']}", '',
+    lines = [f"# {'上传论文粗读' if report.get('report_kind') == 'import' else '历史回查粗读汇报' if report.get('report_kind') == 'historical' else '研究日报'} · {report['report_date']}", '',
              f"版本 `{report['revision_id']}` · 生成于 {report['created_at']} · 状态：{report['status']}", '',
              '## 今日概览', '',
              overview, '',
@@ -110,12 +110,12 @@ def snapshot_daily_papers(store, job, papers):
 
 
 def archive(store, job, papers, coverage, readings):
-    historical = job.get('kind') == 'historical'
+    historical = job.get('kind') in ('historical', 'import')
     with store.connect() as db:
         if db.execute('SELECT 1 FROM deleted_report_revisions WHERE job_id=?', (job['id'],)).fetchone():
             raise RuntimeError('该任务的归档已由用户删除，请创建新任务。')
         old = db.execute('SELECT payload FROM reports WHERE job_id=?', (job['id'],)).fetchone()
-        previous_reports = [] if historical else db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind<>'historical' ORDER BY r.created_at", (job['report_date'],)).fetchall()
+        previous_reports = [] if historical else db.execute("SELECT r.payload FROM reports r JOIN jobs j ON j.id=r.job_id WHERE r.report_date=? AND j.kind='daily' ORDER BY r.created_at", (job['report_date'],)).fetchall()
         purged = {row['paper_id'] for row in db.execute('SELECT paper_id FROM paper_purges')}
     if old:
         report = decode(old['payload'])
@@ -135,6 +135,8 @@ def archive(store, job, papers, coverage, readings):
     readings = [reading for reading in previous_readings.values() if reading.get('paper_id') not in purged]
     rid = 'rev_' + job['id'].removeprefix('job_')
     preference = daily_preferences(job['checkpoint'].get('preferences', {}))
+    if job.get('kind') == 'import':
+        preference = {**preference, 'min_relevance': 0}
     relevant = [p for p in papers if p.get('relevance', {}).get('score', 0) >= int(preference.get('min_relevance', 25)) and p.get('annotation', {}).get('reading_status') != 'irrelevant']
     relevant.sort(key=lambda p: p.get('relevance', {}).get('score', 0), reverse=True)
     limit = int(preference.get('report_limit', 23))
@@ -200,7 +202,7 @@ def archive(store, job, papers, coverage, readings):
     if coarse:
         report.update(reviewed_items=reviewed, reviewed_count=len(reviewed))
     if historical:
-        report.update(report_kind='historical', history_days=preference.get('history_days', 90),
+        report.update(report_kind=job['kind'], history_days=preference.get('history_days', 90),
                       window_start=job['checkpoint'].get('window_start'), window_end=job['checkpoint'].get('window_end'))
     for p in selected[:5]:
         report['highlights'].append(f"{safe_text(p['title'])}：{p.get('event_type')}。{p.get('relevance', {}).get('reason', '')}")
@@ -232,7 +234,7 @@ def archive(store, job, papers, coverage, readings):
 
 def materialize(root: Path, report: dict, update_latest=True):
     date = report['report_date']
-    folder = root / 'reports' / 'history' / report['job_id'] if report.get('report_kind') == 'historical' else root / 'reports' / date[:4] / date[5:7] / date
+    folder = root / 'reports' / 'history' / report['job_id'] if report.get('report_kind') in ('historical', 'import') else root / 'reports' / date[:4] / date[5:7] / date
     revision = folder / 'revisions' / report['revision_id']
     revision.mkdir(parents=True, exist_ok=True)
     for target in ((revision, folder) if update_latest else (revision,)):

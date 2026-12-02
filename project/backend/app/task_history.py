@@ -13,13 +13,13 @@ from .settings import dumps, now, today
 
 router = APIRouter(prefix='/api/task-history', tags=['task-history'])
 ACTIVE = ('queued', 'running')
-KINDS = ('daily', 'historical', 'reading', 'planning', 'document', 'manual')
+KINDS = ('daily', 'historical', 'reading', 'planning', 'document', 'import', 'manual')
 STATUSES = ACTIVE + ('completed', 'partial', 'failed', 'cancelled', 'note')
 RECORDS = """WITH records AS (
  SELECT j.id,'job' AS record_type,j.report_date AS record_date,j.kind,j.status,j.stage,
  COALESCE(NULLIF(h.title,''),j.report_date || ' · ' || CASE j.kind
  WHEN 'daily' THEN '每日报告' WHEN 'historical' THEN '历史检索' WHEN 'reading' THEN '重点精读'
- WHEN 'planning' THEN '研究方案建议' WHEN 'document' THEN '论文文档' ELSE '任务' END) AS title,
+ WHEN 'import' THEN '上传论文' WHEN 'planning' THEN '研究方案建议' WHEN 'document' THEN '论文文档' ELSE '任务' END) AS title,
  COALESCE(h.notes,'') AS notes,COALESCE(h.revision,0) AS revision,h.deleted_at,
  j.created_at,COALESCE(h.updated_at,j.updated_at) AS updated_at,j.started_at,j.finished_at,j.error,
  json_extract(j.checkpoint,'$.preferences.history_days') AS history_days,r.revision_id AS report_revision,

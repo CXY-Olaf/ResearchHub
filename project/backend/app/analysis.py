@@ -183,6 +183,28 @@ def _download_request(url, dest, cancelled, max_bytes):
 
 
 def _extract(paper, directory, cancelled):
+    if paper.get('uploaded_pdf_sha256'):
+        from .paper_imports import pdf_path
+        _check(cancelled)
+        path = pdf_path(directory.parent.parent, paper['uploaded_pdf_sha256'])
+        raw = path.read_bytes()
+        if len(raw) > 50 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != paper['uploaded_pdf_sha256']:
+            raise ValueError('上传的 PDF 校验失败。')
+        url = '/api/papers/' + paper['id'] + '/pdf'
+        units = []
+        # The same bundled parser used at upload works with Unicode filenames
+        # independently of an optional system pdftotext executable.
+        for index, text in enumerate(_pdf_pages(raw, None)):
+            _check(cancelled)
+            if len(text.strip()) > 80:
+                units.append({'locator': f'PDF physical page {index + 1}', 'heading': f'PDF 第 {index + 1} 页',
+                              'text': text.strip(), 'source_url': url})
+        if sum(len(u['text']) for u in units) < 3000:
+            raise ValueError('PDF 正文过短，无法确认全文覆盖；扫描版请先完成 OCR。')
+        extracted = {'units': units, 'format': 'pdf', 'source_url': url, 'retrieved_at': _now(),
+                     'errors': [], 'gaps': ['图表未做视觉核验；公式由文本提取，可能缺失排版和符号。']}
+        _write(directory / 'extracted' / 'fulltext.json', extracted)
+        return extracted
     errors = []
     arxiv = str(paper.get('arxiv_id') or '')
     arxiv = re.sub(r'v\d+$', '', arxiv)
@@ -245,7 +267,7 @@ def _extract(paper, directory, cancelled):
 
 def _pdf_pages(raw, source_path):
     command = shutil.which('pdftotext')
-    if command:
+    if command and source_path is not None:
         result = subprocess.run([command, '-layout', '-enc', 'UTF-8', str(source_path), '-'],
                                 capture_output=True, timeout=40)
         if result.returncode:

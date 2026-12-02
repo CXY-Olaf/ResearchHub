@@ -1,7 +1,7 @@
 import type { Report, Work } from './types'
 
 export function coarseReportHref(proof: Record<string, any>) {
-  return proof.report_kind === 'historical' ? `#history/${encodeURIComponent(proof.job_id)}` : `#archive?date=${proof.report_date}&revision=${encodeURIComponent('rev_' + String(proof.job_id).replace(/^job_/, ''))}`
+  return ['historical', 'import'].includes(proof.report_kind) ? `#history/${encodeURIComponent(proof.job_id)}` : `#archive?date=${proof.report_date}&revision=${encodeURIComponent('rev_' + String(proof.job_id).replace(/^job_/, ''))}`
 }
 
 export function coarseReviewGroups(report: Report) {

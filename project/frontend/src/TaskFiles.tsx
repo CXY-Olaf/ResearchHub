@@ -6,7 +6,7 @@ import HelpHint from './HelpHint'
 
 export function taskReport(task: Obj): Report {
   return { report_date: task.record_date || task.report_date, revision_id: task.report_revision,
-    job_id: task.id, report_kind: task.kind === 'historical' ? 'historical' : 'daily' }
+    job_id: task.id, report_kind: ['historical', 'import'].includes(task.kind) ? task.kind : 'daily' }
 }
 
 export default function TaskFiles({ task, onError }: { task: Obj; onError: (message: string) => void }) {
@@ -16,7 +16,7 @@ export default function TaskFiles({ task, onError }: { task: Obj; onError: (mess
     setWorking(true); onError('')
     try {
       const report = taskReport(task)
-      if (folder) await post(task.kind === 'historical' ? `/history-reports/${task.id}/open-folder` : `/reports/${report.report_date}/open-folder?revision=${encodeURIComponent(report.revision_id)}`)
+      if (folder) await post(['historical', 'import'].includes(task.kind) ? `/history-reports/${task.id}/open-folder` : `/reports/${report.report_date}/open-folder?revision=${encodeURIComponent(report.revision_id)}`)
       else await downloadReport(report)
     } catch (error) { onError((error as Error).message) } finally { setWorking(false) }
   }

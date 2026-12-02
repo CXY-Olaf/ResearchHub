@@ -15,7 +15,7 @@ type RecordItem = {
 }
 type Result = { items: RecordItem[]; total: number; today: string }
 type Action = 'trash' | 'restore' | 'purge'
-const kinds: Record<string, string> = { daily: '每日汇报', historical: '历史回查', reading: '论文精读', planning: '研究方案', document: '文档生成', manual: '手动记录' }
+const kinds: Record<string, string> = { import: '上传论文', daily: '每日汇报', historical: '历史回查', reading: '论文精读', planning: '研究方案', document: '文档生成', manual: '手动记录' }
 const active = (item: RecordItem) => ['queued', 'running'].includes(item.status)
 
 function RecordEditor({ item, day, onClose, onSaved }: { item: RecordItem | null; day: string; onClose: () => void; onSaved: () => void }) {
@@ -140,7 +140,7 @@ export default function TaskHistoryPage({ version, onInspect, onCancel, onRetry 
         <TaskFiles task={item} onError={setActionError} />
         {active(item) && <a className="button small" href={`#tasks?job=${encodeURIComponent(item.id)}`}>进度</a>}
         <details className="task-record-menu"><summary aria-label={`更多操作：${item.title}`}>···</summary><div className="task-menu-items">{item.record_type === 'job' && <button className="text-button" onClick={() => onInspect(item.id)}>任务详情</button>}
-        {item.report_revision && <a className="text-button" href={item.kind === 'historical' ? `#history/${encodeURIComponent(item.id)}` : `#archive?date=${item.record_date}&revision=${encodeURIComponent(item.report_revision)}`}>论文列表</a>}
+        {item.report_revision && <a className="text-button" href={['historical', 'import'].includes(item.kind) ? `#history/${encodeURIComponent(item.id)}` : `#archive?date=${item.record_date}&revision=${encodeURIComponent(item.report_revision)}`}>论文列表</a>}
         <button className="text-button" onClick={() => setEditor(item)}>编辑</button>
         {active(item) ? <button className="text-button" onClick={() => onCancel(item.id)}>停止</button> : <button className="text-button danger-text" disabled={busy} onClick={() => ask('trash', [item.id])}>删除</button>}
         {!active(item) && item.record_type === 'job' && (['failed', 'cancelled'].includes(item.status) || (item.kind !== 'daily' && item.status === 'partial')) && <button className="text-button" onClick={() => onRetry(item.id)}>继续</button>}</div></details>

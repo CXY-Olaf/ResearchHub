@@ -7,7 +7,7 @@ import LoadingState from './LoadingState'
 import TaskFiles from './TaskFiles'
 import NewHistoryTask from './NewHistoryTask'
 
-const names: Record<string, string> = { daily: '每日汇报', historical: '历史回查', reading: '论文精读', document: '文档生成', planning: '研究方案', manual: '手动记录' }
+const names: Record<string, string> = { import: '上传论文', daily: '每日汇报', historical: '历史回查', reading: '论文精读', document: '文档生成', planning: '研究方案', manual: '手动记录' }
 export default function TodayTasks({ status, version, busy, createJob, cancelJob, startHistory }: {
   status: HubStatus | null; version: number; busy: boolean;
   createJob: (kind?: string, refresh?: boolean) => any; cancelJob: (id: string) => void;

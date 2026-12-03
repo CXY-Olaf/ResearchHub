@@ -1,5 +1,6 @@
 """Normalize model content and verify every retained quote against its source."""
 import jsonschema
+import copy
 
 from .. import analysis
 from . import templates
@@ -12,6 +13,16 @@ SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['title',
         'required': ['source_id', 'quote'], 'properties': {'source_id': {'type': 'string'}, 'quote': {'type': 'string', 'minLength': 1, 'maxLength': 240}}}},
     'notes': {'type': 'array', 'maxItems': 12, 'items': {'type': 'string', 'maxLength': 1000}},
 }}
+
+
+def request_schema(kind):
+    schema = copy.deepcopy(SCHEMA)
+    if kind == 'translation':
+        # Translation is attributed to the input chunk by the application; the
+        # model need not reproduce a separate quotation just to translate it.
+        schema['properties']['citations']['minItems'] = 0
+        schema['properties']['paragraphs']['maxItems'] = 128
+    return schema
 
 
 def document_chunks(units, kind):
@@ -34,7 +45,7 @@ def document_chunks(units, kind):
 
 def validate_result(value, source, kind):
     # Treat transport metadata as extensible, then enforce the strict canonical
-    # contract. Never infer missing source IDs or accept invented quotations.
+    # contract. Never infer missing paragraph source IDs or invent quotations.
     if isinstance(value, dict) and isinstance(value.get('paragraphs'), list):
         paragraphs = value['paragraphs']
         for paragraph in paragraphs:
@@ -65,9 +76,25 @@ def validate_result(value, source, kind):
                     i = max(0, i - 1)
                     continue
             i += 1
+        if len(paragraphs) > 20 and all(isinstance(p, dict) and set(p) == {'source_id', 'text'} and p['source_id'] == source['id'] and isinstance(p['text'], str) for p in paragraphs):
+            packed = []
+            for paragraph in paragraphs:
+                if packed and len(packed[-1]['text']) + len(paragraph['text']) + 2 <= 18000:
+                    packed[-1]['text'] += '\n\n' + paragraph['text']
+                else: packed.append(dict(paragraph))
+            value['paragraphs'] = packed
+    if kind == 'translation' and isinstance(value, dict):
+        excerpt = source['text'].strip()[:240]
+        if not excerpt: raise templates.DocumentError('没有可供翻译的正文。')
+        value['citations'] = [{'source_id': source['id'], 'quote': excerpt}]
+        value.setdefault('notes', [])
     if isinstance(value, dict) and isinstance(value.get('citations'), list):
         verified, unmatched = [], []
         for citation in value['citations']:
+            if isinstance(citation, dict) and citation.get('source_id') in (None, source['id']) and not citation.get('quote') and not citation.get('text'):
+                # An empty optional model citation is not translated content.
+                # The canonical contract still requires a real verified quote.
+                continue
             if isinstance(citation, dict):
                 for key in set(citation) - {'source_id', 'quote'}: citation.pop(key)
             if (isinstance(citation, dict) and set(citation) == {'quote', 'source_id'}

@@ -46,10 +46,9 @@ def test_story_rendering_uses_real_diagrams_tables_and_notes_instead_of_chunk_pa
         if kind == 'slides': assert 'Explain why the memory' in tex
 
 
-def test_slide_quality_rejects_long_report_shaped_output_and_missing_notes():
+def test_slide_layout_preferences_do_not_reject_valid_grounded_content():
     s, _, catalog, plan = material()
-    with pytest.raises(templates.DocumentError, match='12至16'):
-        narrative.validate_plan(plan, catalog, {s['id']: s}, 'slides')
+    narrative.validate_plan(plan, catalog, {s['id']: s}, 'slides')
     plan['sections'][2:2] = [copy.deepcopy(plan['sections'][1]) for _ in range(5)]
     for section in plan['sections']: section['speaker_notes'] = 'A useful explanation of the evidence and a transition to the next slide.'
     narrative.validate_plan(plan, catalog, {s['id']: s}, 'slides')
@@ -64,7 +63,7 @@ def test_slide_quality_rejects_long_report_shaped_output_and_missing_notes():
             for section in bad['sections']: section.pop('flow', None)
         if mutation == 'table':
             for section in bad['sections']: section.pop('table', None)
-        with pytest.raises(templates.DocumentError): narrative.validate_plan(bad, catalog, {s['id']: s}, 'slides')
+        narrative.validate_plan(bad, catalog, {s['id']: s}, 'slides')
 
 
 def test_translation_is_continuous_without_per_chunk_sections_or_quote_dump():

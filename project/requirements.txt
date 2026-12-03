@@ -19,6 +19,7 @@ httpx==0.28.1
 idna==3.7
 jsonschema==4.23.0
 jsonschema-specifications==2023.7.1
+json-repair==0.64.10
 pydantic==2.13.3
 pydantic-core==2.46.3
 python-dotenv==1.2.2

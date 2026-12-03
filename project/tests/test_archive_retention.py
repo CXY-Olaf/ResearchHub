@@ -76,6 +76,9 @@ def archive_app(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline.analysis, 'read_paper', lambda *_args, **_kwargs: pytest.fail('archive retention must not call a model'))
     with TestClient(main.app) as client:
         harness = ArchiveHarness(store, client, preferences)
+        # Job windows must use the synthetic clock too; fixed-date fixtures
+        # otherwise age out of the seven-day window as the real date advances.
+        monkeypatch.setattr('backend.app.db.now', lambda: harness.clock)
         monkeypatch.setattr(pipeline.collectors, 'collect', harness.collect)
         monkeypatch.setattr(reports, 'now', lambda: harness.clock)
         yield harness

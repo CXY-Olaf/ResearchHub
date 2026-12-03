@@ -2,7 +2,47 @@
 import copy
 import re
 
-from .render import escape, _short_title
+from .render import escape, _short_title, _parts
+
+
+def paginate_sections(originals, slides):
+    """Keep every claim and every table cell; layout owns page boundaries."""
+    sections = []
+    for original in originals:
+        if not slides:
+            table = original.get('table')
+            if not table:
+                sections.append(copy.deepcopy(original)); continue
+            for offset in range(0, len(table['rows']), 4):
+                part = copy.deepcopy(original); part['table']['rows'] = table['rows'][offset:offset+4]
+                if offset: part.update(title=original['title']+'（续）', claims=[], flow=[])
+                sections.append(part)
+            continue
+        fragments = [{**claim, 'text': text} for claim in original['claims'] for text in _parts(claim['text'], 120)]
+        pages = []
+        if original.get('flow'):
+            page = copy.deepcopy(original); page.update(claims=[], table=None)
+            detail = '；'.join(step['label']+'：'+step['detail'] for step in page['flow'])
+            page['speaker_notes'] = page.get('speaker_notes', '')+'\n方法图完整说明：'+detail
+            pages.append(page)
+        table = original.get('table')
+        if table:
+            limit = 2 if any(len(cell)>90 for row in table['rows'] for cell in row['cells']) else 3
+            for offset in range(0, len(table['rows']), limit):
+                page = copy.deepcopy(original); page.update(claims=[], flow=[])
+                page['table']['rows'] = table['rows'][offset:offset+limit]; pages.append(page)
+        if pages and fragments and len(fragments[0]['text']) <= 100:
+            pages[0]['claims'] = [fragments.pop(0)]
+        while fragments:
+            batch = []
+            while fragments and len(batch)<3 and sum(len(c['text']) for c in batch)+len(fragments[0]['text'])<=260:
+                batch.append(fragments.pop(0))
+            page = copy.deepcopy(original); page.update(claims=batch, flow=[], table=None)
+            pages.append(page)
+        for index, page in enumerate(pages):
+            if index: page['title'] = original['title']+'（续）'
+            sections.append(page)
+    return sections
 
 
 def page_label(locator):
@@ -30,19 +70,7 @@ def render(plan, catalog, paper, slides, show_outline):
     else:
         lines += [r'\maketitle', r'\begin{center}' + escape(paper.get('venue') or '') + ' ' + escape(paper.get('published') or '') + r'\end{center}', r'\clearpage']
         if show_outline: lines += [r'\tableofcontents', r'\clearpage']
-    sections = []
-    for original in plan['sections']:
-        section = copy.deepcopy(original)
-        table = section.get('table')
-        if table:
-            limit = 3 if slides else 4
-            for offset in range(0, len(table['rows']), limit):
-                part = copy.deepcopy(section)
-                part['table']['rows'] = table['rows'][offset:offset+limit]
-                if offset:
-                    part.update(title=section['title']+'（续）', claims=[], flow=[])
-                sections.append(part)
-        else: sections.append(section)
+    sections = paginate_sections(plan['sections'], slides)
     for section in sections:
         if slides:
             lines += [r'\begin{frame}[allowframebreaks]{' + escape(_short_title(section['title'])) + '}', r'\small']
@@ -65,14 +93,15 @@ def render(plan, catalog, paper, slides, show_outline):
             columns = len(table['columns'])
             lines += [r'\par\medskip{\scriptsize' if slides else r'\par\medskip{\small',
                       r'\begin{tabularx}{\linewidth}{' + '|'.join([r'>{\raggedright\arraybackslash}X'] * columns) + '}', r'\hline',
-                      ' & '.join(r'\textbf{' + escape(_short_title(cell, 28) if slides else cell) + '}' for cell in table['columns']) + r'\\\hline']
+                      ' & '.join(r'\textbf{' + escape(cell) + '}' for cell in table['columns']) + r'\\\hline']
             for row in table['rows']:
-                cells = [escape(_short_title(cell, 70) if slides else cell) for cell in row['cells']]
+                cells = [escape(cell) for cell in row['cells']]
                 cells[-1] += ' ' + refs(row['evidence_ids'])
                 lines.append(' & '.join(cells) + r'\\\hline')
             lines += [r'\end{tabularx}}\par\medskip']
         if slides:
-            lines += [r'\note{' + escape(section.get('speaker_notes', '')) + '}', r'\end{frame}']
+            notes = section.get('speaker_notes') or '；'.join(claim['text'] for claim in section['claims'])
+            lines += [r'\note{' + escape(notes) + '}', r'\end{frame}']
     if plan['gaps']:
         lines += [r'\begin{frame}[allowframebreaks]{阅读边界}' if slides else r'\section{阅读边界}', r'\begin{itemize}',
                   *[r'\item ' + escape(gap) for gap in plan['gaps']], r'\end{itemize}']

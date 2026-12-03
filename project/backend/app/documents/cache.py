@@ -2,6 +2,7 @@
 import json
 import re
 import jsonschema
+from .. import analysis
 
 from ..settings import atomic_json, dumps
 from . import templates
@@ -24,11 +25,14 @@ def load_content(root, work, previous_job, template, source, model, kind):
         folders.insert(1, root / 'documents' / previous_job / 'work' / 'chunks')
     for folder in folders:
         for key in keys:
-            for suffix in ('.json', '.response.json'):
+            for suffix in ('.json', '.response.json', '.transport.json'):
                 path = folder / (key + suffix)
                 if not path.is_file(): continue
                 try:
                     value = json.loads(path.read_text(encoding='utf-8'))
+                    if suffix == '.transport.json':
+                        if value.get('context') != key: continue
+                        value = analysis._compatible_json(value['response'])
                     if isinstance(value, dict) and 'result' in value and 'paragraphs' not in value:
                         value = value['result']
                     return validate_result(value, source, kind)

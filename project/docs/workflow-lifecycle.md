@@ -40,6 +40,29 @@ and the renderer avoids a separate section or quote appendix for every physical
 chunk. Builtin output prompts live in `backend/latex/prompts/`; upgrades advance
 bindings that follow the current builtin version while retaining custom bindings.
 
+## Provider format and publication boundaries
+
+The transport layer retains provider responses before parsing them. JSON repair
+may fix punctuation only when the ordered string, number and literal values are
+unchanged; truncated responses remain incomplete. Both chunk and composition
+responses are recoverable only with a matching source/model/template context.
+
+Canonicalization preserves every translation paragraph in order. Translation
+attribution is generated from the actual input chunk, rather than requiring a
+model to copy an unrelated quotation as proof that it translated the paragraph.
+Reading/evidence analysis still requires quotations matched to the source.
+
+Page-count and text-density recommendations are layout targets, not document
+failure conditions. The renderer paginates long claims and tables without
+dropping their text. Comparison rows lacking verifiable numeric evidence are
+excluded from the published table, retained in `verification_issues`, and
+identified in the document's reading boundaries. Unknown prose references and
+fabricated source quotations are still rejected.
+
+Design references: [Paper2Slides stage checkpoints](https://github.com/HKUDS/Paper2Slides/blob/main/paper2slides/core/state.py),
+[BabelDOC translation cache](https://github.com/funstory-ai/BabelDOC/blob/main/babeldoc/translator/translator.py),
+and [json_repair](https://github.com/mangiucugna/json_repair).
+
 ## Cancellation and process loss
 
 A cancellation stops publication of new results, while completed provider

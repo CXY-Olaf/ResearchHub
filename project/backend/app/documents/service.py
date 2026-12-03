@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import re
 import shutil
@@ -14,7 +15,7 @@ from ..settings import atomic_json, config, dumps, now
 from . import templates
 from .render import bundle_source, compile_pdf, engine_status, render_tex
 
-from .content import SCHEMA, document_chunks, validate_result
+from .content import SCHEMA, document_chunks, validate_result, request_schema
 from .cache import content_key, load_content, save_content
 from .narrative import EVIDENCE_PROMPT, VERSION as NARRATIVE_VERSION, compose
 
@@ -130,7 +131,8 @@ def run_document_job(store, job, owner):
         cache.mkdir(exist_ok=True)
         outputs = []
         schema_path = work / 'content.schema.json'
-        atomic_json(schema_path, SCHEMA)
+        model_schema = request_schema(kind)
+        atomic_json(schema_path, model_schema)
         model_id = {**{k: status.get(k) for k in ('mode', 'model')}, 'base_url': model_snapshot.base_url}
         reading_template = {**template, 'prompt': EVIDENCE_PROMPT, 'content_hash': templates.digest(EVIDENCE_PROMPT)} if compose_full_paper else template
         for index, source in enumerate(chunks):
@@ -153,11 +155,14 @@ def run_document_job(store, job, owner):
                     prompt += '\n本组解读最多5个段落，每段150至600字，最多3条补充说明；聚焦本组事实和机制，不重复通用背景。'
                 elif not compose_full_paper and kind == 'slides':
                     prompt += '\n本组最多4个演示要点段落，每段80至240字。不重复封面、目录或通用总结，这些由排版统一处理。'
-                prompt += '\nJSON Schema:\n' + dumps(SCHEMA) + '\n输入资料:\n' + dumps({'paper_title': paper['title'], 'kind': 'paper_evidence' if compose_full_paper else kind, 'source': source})
+                if kind == 'translation':
+                    prompt += '\n本次只做忠实翻译，按原文顺序返回paragraphs，每段source_id保持输入ID。citations与notes返回空数组；原文引文和页码由程序记录，不要额外复制或编造引文。'
+                prompt += '\nJSON Schema:\n' + dumps(model_schema) + '\n输入资料:\n' + dumps({'paper_title': paper['title'], 'kind': 'paper_evidence' if compose_full_paper else kind, 'source': source})
                 emit('模型调用开始', {'stage': 'document', 'document_kind': kind, 'paper_id': paper['id'], 'call_id': key[:32], 'chunk': index + 1})
                 new_calls += 1
                 check()
-                result, usage = analysis._call_cli(prompt, work, cancelled, schema=schema_path) if status['mode'] == 'codex_cli' else analysis._call_api(prompt, cancelled)
+                with analysis.capture_response(cache / (key + '.transport.json'), key):
+                    result, usage = analysis._call_cli(prompt, work, cancelled, schema=schema_path) if status['mode'] == 'codex_cli' else analysis._call_api(prompt, cancelled)
                 atomic_json(cached.with_suffix('.response.json'), {'result': result, 'usage': usage})
                 validate_result(result, source, kind)
             save_content(store.root, work, key, result)
@@ -230,14 +235,15 @@ def run_document_job(store, job, owner):
         _record_task(store, job, owner, item)
         checkpoint('文档：归档完成')
         store.finish(job['id'], item['status'], item['error'], {'documents': 1, 'document_chunks': len(outputs)}, owner=owner)
-    except InterruptedError:
+    except (InterruptedError, analysis.ReadingCancelled):
         store.finish(job['id'], 'cancelled' if store.cancelled(job['id'], owner) else 'failed', '文档任务已停止；已有分块和文档保留。', owner=owner)
     except Exception as exc:
+        logging.getLogger(__name__).exception('Document task %s failed at %s', job['id'], current.get('kind'))
         if isinstance(exc, jsonschema.ValidationError):
             field = '.'.join(str(part) for part in exc.absolute_path) or '文档内容'
             reason = f'模型返回格式不符合要求：{field}（{exc.validator}）。已保留可复用结果，可重试生成。'
         else:
-            reason = str(exc) if isinstance(exc, templates.DocumentError) else '文档生成失败；模型结果、正文或编译配置未通过验证。'
+            reason = str(exc)[:500] if isinstance(exc, (templates.DocumentError, ValueError)) else '文档生成失败；模型结果、正文或编译配置未通过验证。'
         item.update(status='pending' if isinstance(exc, templates.DocumentError) and exc.status_code == 503 else 'failed',
                     error=reason, coverage={'completed_chunks': current.get('completed_chunks', 0), 'total_chunks': len(current.get('chunks', []))})
         if item['status'] == 'pending' and (work / 'document.tex').is_file():

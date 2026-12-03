@@ -23,7 +23,9 @@ def test_nested_notes_and_short_source_quotes_are_valid():
     value = result(tiny); value['citations'][0]['quote'] = tiny['text']
     assert service.validate_result(value, tiny, 'translation')['citations'][0]['quote'] == tiny['text']
     too_short = result(s); too_short['citations'][0]['quote'] = 'xyz'
-    with pytest.raises(templates.DocumentError): service.validate_result(too_short, s, 'translation')
+    translated = service.validate_result(too_short, s, 'translation')
+    assert translated['citations'][0]['quote'] == s['text'].strip()[:240]
+    assert 'xyz' not in translated['citations'][0]['quote']
 
 
 def test_captured_response_reused_across_task_ids(tmp_path):

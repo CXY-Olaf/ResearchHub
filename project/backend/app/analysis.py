@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import functools
-from contextlib import nullcontext
+from contextlib import nullcontext, contextmanager
 from contextvars import ContextVar
 import hashlib
 import io
@@ -28,6 +28,7 @@ from . import model_config
 from .settings import ROOT
 
 _MODEL_CONFIG = ContextVar('research_model_config', default=None)
+_OUTPUT_CAPTURE = ContextVar('research_output_capture', default=None)
 SCHEMA = ROOT / 'schemas' / 'reading.schema.json'
 PROMPT = ROOT / 'prompts' / 'deep_read.md'
 VERSION = 'reader-1.4'
@@ -401,12 +402,22 @@ def _compatible_json(value):
     if fenced:
         content = fenced.group(1).strip()
     try:
-        result = json.loads(content)
+        from .structured_output import loads
+        result = loads(content)
     except (ValueError, TypeError):
         raise ValueError('模型返回的分析不是完整有效的 JSON，未采纳；请使用支持结构化输出的模型或缩短正文分块。') from None
     if not isinstance(result, dict):
         raise ValueError('模型应返回 JSON 对象，实际格式不符合要求。')
     return result
+
+
+@contextmanager
+def capture_response(path, context):
+    token = _OUTPUT_CAPTURE.set((path, context))
+    try:
+        yield
+    finally:
+        _OUTPUT_CAPTURE.reset(token)
 
 
 def _call_api(prompt, cancelled, *, max_output_tokens=None, response_path=None, response_context=None):
@@ -443,6 +454,8 @@ def _call_api(prompt, cancelled, *, max_output_tokens=None, response_path=None, 
         raise ValueError(f'模型接口返回 HTTP {exc.response.status_code}；请检查地址、模型和认证。') from None
     except httpx.RequestError:
         raise ValueError('模型接口无法连接或请求超时；请检查网络与 Base URL。') from None
+    if response_path is None and _OUTPUT_CAPTURE.get() is not None:
+        response_path, response_context = _OUTPUT_CAPTURE.get()
     if response_path is not None:
         _write(response_path, {'context': response_context, 'response': value} if response_context is not None else value)
     # The caller caches completed work before applying its cancellation guard.

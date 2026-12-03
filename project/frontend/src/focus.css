@@ -75,6 +75,10 @@
 .page-footnote { font-size: .8125rem; color: #aaa; margin: 30px 0 0; }
 .page-footnote a { margin: 0 5px; color: #777; }
 .help-page { max-width: 800px; }
+.help-chapters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 24px; }
+.help-chapters .button { justify-content: center; min-height: 44px; white-space: normal; }
+.help-chapters .button[aria-pressed="true"] { color: var(--text-primary); border-color: currentColor; font-weight: 600; }
+@media (max-width: 600px) { .help-chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .help-guide { margin-top: 32px; }
 .help-guide section { margin-bottom: 30px; }
 .help-guide h2 { font-size: 1.05rem; font-weight: 500; color: #555; margin-bottom: 12px; }
